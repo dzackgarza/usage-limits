@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -363,6 +364,9 @@ class TraeProvider(UsageProvider):
         product_type = base_info["product_type"]
         identity = PRODUCT_NAMES.get(product_type, f"Unknown({product_type})")
 
+        # Reset time is the next billing cycle start
+        reset_at = datetime.fromtimestamp(best_pack["next_billing_time"], tz=UTC)
+
         usage = best_pack["usage"]
 
         # Quota is nested in product_extra.subscription_extra.quota
@@ -380,7 +384,7 @@ class TraeProvider(UsageProvider):
                 UsageRow(
                     identifier=f"Trae ({identity} - basic)",
                     pct_used=pct_used,
-                    reset_at=None,
+                    reset_at=reset_at,
                 )
             )
 
@@ -394,7 +398,7 @@ class TraeProvider(UsageProvider):
                 UsageRow(
                     identifier=f"Trae ({identity} - bonus)",
                     pct_used=pct_used,
-                    reset_at=None,
+                    reset_at=reset_at,
                 )
             )
 
