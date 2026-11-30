@@ -13,22 +13,19 @@ from usage_limits.base import ProviderAccount
 from usage_limits.config import resolve_path
 from usage_limits.table import UsageRow
 
-# Default refresh endpoint — override via config
-_KIRO_REFRESH_ENDPOINT = "https://prod.us-east-1.auth.desktop.kiro.dev/refreshToken"
-
 
 class KiroCredentials(TypedDict):
     access_token: str
     refresh_token: str
-    provider: str
-    profile_arn: str | None
+    profile_arn: str
 
 
 class KiroStoredToken(TypedDict):
     access_token: str
     refresh_token: str
-    provider: str
     expires_at: str
+    provider: NotRequired[str]
+    region: NotRequired[str]
     profile_arn: NotRequired[str | None]
 
 
@@ -41,7 +38,7 @@ class KiroRefreshResponse(TypedDict):
 
 class KiroProfile(TypedDict):
     arn: str
-    profile_name: str
+    profileName: NotRequired[str]
 
 
 class KiroUsageBreakdown(TypedDict):
@@ -156,9 +153,7 @@ class KiroProvider(ProviderAccount):
 
         access_token = data["access_token"]
         refresh_token = data["refresh_token"]
-        provider = data["provider"]
 
-        # Check if token is expired
         expires_at = datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00"))
         now = datetime.now(tz=UTC)
         if now >= expires_at:
@@ -167,7 +162,6 @@ class KiroProvider(ProviderAccount):
             access_token = new_token_data["accessToken"]
             refresh_token = new_token_data["refreshToken"]
 
-        # profileArn is None in the token JSON, read from state table
         profile_arn = self._get_profile_arn()
 
         return cast(
@@ -175,7 +169,6 @@ class KiroProvider(ProviderAccount):
             {
                 "access_token": access_token,
                 "refresh_token": refresh_token,
-                "provider": provider,
                 "profile_arn": profile_arn,
             },
         )
@@ -207,7 +200,6 @@ class KiroProvider(ProviderAccount):
             if breakdown["resourceType"] != "CREDIT":
                 continue
 
-            # Main credits
             total = breakdown["usageLimit"]
             used = breakdown["currentUsage"]
             pct_used = round((used / total * 100) if total > 0 else 0.0)
@@ -221,7 +213,6 @@ class KiroProvider(ProviderAccount):
                 )
             )
 
-            # Bonus/free trial
             free_trial = breakdown["freeTrialInfo"]
             if free_trial and free_trial["freeTrialStatus"] != "EXPIRED":
                 bonus_total = free_trial["usageLimit"]

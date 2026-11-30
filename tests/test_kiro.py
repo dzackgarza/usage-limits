@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -35,6 +37,44 @@ def test_kiro_live_api() -> None:
         assert row.identifier is not None
         assert row.pct_used >= 0
         assert isinstance(row.is_exhausted, bool)
+
+
+def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:
+    """Read the current Kiro CLI schema captured from rack SQLite.
+
+    The token and profile field names are real; secrets and account identifiers
+    are replaced. The regression exercises the actual SQLite reader.
+    """
+    db_path = tmp_path / "data.sqlite3"
+    token = {
+        "access_token": "redacted-access-token",
+        "refresh_token": "redacted-refresh-token",
+        "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+        "region": "us-east-1",
+    }
+    profile = {
+        "arn": "arn:aws:codewhisperer:us-east-1:123456789012:profile/example",
+        "profileName": "example",
+    }
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        conn.execute("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        conn.execute(
+            "INSERT INTO auth_kv VALUES (?, ?)",
+            ("kirocli:social:token", json.dumps(token)),
+        )
+        conn.execute(
+            "INSERT INTO state VALUES (?, ?)",
+            ("api.codewhisperer.profile", json.dumps(profile)),
+        )
+
+    provider = KiroProvider()
+    provider.db_path = db_path
+    credentials = provider.get_credentials()
+    assert credentials["access_token"] == token["access_token"]
+    assert credentials["refresh_token"] == token["refresh_token"]
+    assert credentials["profile_arn"] == profile["arn"]
+    assert provider._read_db() == token
 
 
 def test_kiro_refresh_persists_rotated_refresh_token(tmp_path) -> None:
