@@ -215,7 +215,10 @@ A successful response means the service is available.
 
 - **Setup**: Nothing required — no auth, no local files.
 
-- **Note**: Shows 0% used when available, errors propagate if the endpoint is down.
+- **Note**: Shows 0% used when available, 100% on HTTP 429; other errors propagate.
+  The free probe model and API base are configurable under `[opencode]` as
+  `zen_probe_model` and `zen_api_base`. Check the current [model catalog](https://opencode.ai/zen/v1/models)
+  before replacing a retired free model.
 
 ### OpenMath
 
@@ -245,6 +248,14 @@ Reads session tokens from the Trae global storage file, then exchanges them for 
 - **Setup**: Install Trae and log in.
 
 - **File**: `~/.config/Trae/User/globalStorage/storage.json` (Linux) or equivalent per-platform path.
+
+## Configuration
+
+The optional `~/.config/usage-limits/config.toml` contains only overrides to the
+built-in defaults. `just init-config` creates an empty configuration without
+replacing an existing one. The [settings models](src/usage_limits/config.py)
+are the authoritative reference for sections, keys and default values.
+Relative credential paths resolve against the home directory.
 
 ## Caching
 

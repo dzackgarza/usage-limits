@@ -16,13 +16,40 @@ import pytest
 def test_cli_runs_full_collection_pipeline() -> None:
     """Invoke usage-limits on one provider via the actual CLI entrypoint."""
     result = subprocess.run(
-        [sys.executable, "-m", "usage_limits", "--provider", "opencode-zen"],
+        [sys.executable, "-m", "usage_limits", "--provider", "opencode-zen", "--json"],
         capture_output=True,
         check=True,
         text=True,
     )
-    assert "OpenCode Zen" in result.stdout
-    assert "0%" in result.stdout or "100%" in result.stdout
+    (snapshot,) = json.loads(result.stdout)["providers"]
+    assert snapshot["provider"] == "opencode-zen"
+    assert snapshot["status"] == "ok", snapshot["errors"]
+    assert snapshot["errors"] == []
+    (row,) = snapshot["rows"]
+    assert row["identifier"] == "OpenCode Zen"
+    assert row["pct_used"] in (0, 100)
+    assert row["is_exhausted"] == (row["pct_used"] == 100)
+    assert row["reset_at"] is None
+
+
+def test_opencode_zen_uses_configured_endpoint(tmp_path: Path) -> None:
+    """An invalid configured scheme must fail through the real HTTP client."""
+    config = tmp_path / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('[opencode]\nzen_api_base = "file:///unusable"\n')
+    result = subprocess.run(
+        [sys.executable, "-m", "usage_limits", "--provider", "opencode-zen", "--json"],
+        env={**os.environ, "HOME": str(tmp_path)},
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    (snapshot,) = json.loads(result.stdout)["providers"]
+    assert snapshot["status"] == "error"
+    assert snapshot["rows"] == []
+    (error,) = snapshot["errors"]
+    assert error["type"] == "invalidschema"
+    assert "file:///unusable/chat/completions" in error["message"]
 
 
 def test_module_cli_lists_registered_providers_as_json() -> None:

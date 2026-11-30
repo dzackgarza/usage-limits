@@ -2,7 +2,7 @@
 
 * OpenCodeGoProvider — fetches /workspace/{id}/go
 * OpenCodeZenProvider — pings the free inference endpoint; a real response
-  means the service is available (100%). No auth required.
+  means the service is available (0% used). No auth required.
 """
 
 from __future__ import annotations
@@ -160,17 +160,14 @@ class OpenCodeZenProvider(ProviderAccount):
     """OpenCode Zen health check.
 
     Pings the free inference endpoint. A real response means the service
-    is available — show 100%. Any error (timeout, 5xx, 4xx) propagates.
+    is available — show 0% used. HTTP 429 indicates exhausted free usage;
+    other errors propagate.
     No auth required.
     """
 
     slug = "opencode-zen"
     name = "OpenCode Zen"
     state_dir = "opencode_zen"
-
-    # Defaults — override via config
-    API_BASE = "https://opencode.ai/zen/v1"
-    PROBE_MODEL = "deepseek-v4-flash-free"
 
     def __init__(self) -> None:
         super().__init__()
@@ -179,11 +176,13 @@ class OpenCodeZenProvider(ProviderAccount):
         return "OpenCode Zen"
 
     def fetch_raw(self) -> OpenCodeZenRaw:
+        from usage_limits.config import settings as _cfg
+
         resp = requests.post(
-            f"{self.API_BASE}/chat/completions",
+            f"{_cfg.opencode.zen_api_base}/chat/completions",
             headers={"Content-Type": "application/json"},
             json={
-                "model": self.PROBE_MODEL,
+                "model": _cfg.opencode.zen_probe_model,
                 "messages": [{"role": "user", "content": "hi"}],
                 "max_tokens": 1,
             },
@@ -210,7 +209,6 @@ class OpenCodeZenProvider(ProviderAccount):
         pass
 
 
-# Backward-compat alias
 OpenCodeProvider = OpenCodeGoProvider
 
 
