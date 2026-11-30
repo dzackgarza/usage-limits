@@ -14,6 +14,8 @@ import os
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate
+from math import ceil
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 from urllib.parse import quote, urlencode
@@ -162,6 +164,8 @@ class Ledger(BaseModel):
     server_reset: datetime | None = None
     last_blocked_at: datetime | None = None
     first_unblocked_at: datetime | None = None
+    partial: bool = False
+    cooldown_until: datetime | None = None
 
 
 class ProUsage(TypedDict):
@@ -191,6 +195,24 @@ class ChatGPTProRow(UsageRow):
 
 def _digest(salt: str, value: str) -> str:
     return hashlib.sha256(f"{salt}:{value}".encode()).hexdigest()
+
+
+def _retry_at(raw: str | None, now: datetime) -> datetime | None:
+    if raw is None:
+        return None
+    if raw.isdecimal():
+        delay = int(raw)
+        return now + timedelta(seconds=delay) if delay > 0 else None
+    parsed = parsedate(raw)
+    if parsed is None:
+        return None
+    retry_at = datetime(*parsed[:6], tzinfo=UTC)
+    return retry_at if retry_at > now else None
+
+
+def _save_ledger(path: Path, ledger: Ledger) -> None:
+    _write_json_atomic(path, ledger.model_dump(mode="json"))
+    path.chmod(0o600)
 
 
 def _ancestry(conversation: Conversation, start: str) -> list[str]:
@@ -299,9 +321,17 @@ def extract_finals(
 class ChatGPTClient:
     """Read Codex-owned auth and space every request, including a 401 retry."""
 
-    def __init__(self, auth_path: Path, *, origin: str = ORIGIN) -> None:
+    def __init__(
+        self,
+        auth_path: Path,
+        *,
+        origin: str = ORIGIN,
+        refresh_deadline_seconds: float = 10.0,
+    ) -> None:
         self.auth_path = auth_path
         self.origin = origin
+        self.deadline = time.monotonic() + refresh_deadline_seconds
+        self.retry_at: datetime | None = None
         self.tokens = AuthFile.model_validate_json(auth_path.read_text()).tokens
         self.session = browser_requests.Session(impersonate="chrome")
         self.last_request = 0.0
@@ -312,13 +342,22 @@ class ChatGPTClient:
 
     def request(self, path: str, *, initialize: bool = False) -> JsonValue:
         for attempt in range(2):
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("ChatGPT history refresh deadline exceeded")
             if self.requests >= 200:
                 raise RuntimeError(
                     "ChatGPT history request budget exceeded; ledger remains unchanged"
                 )
-            time.sleep(max(0.0, self.last_request + 1.0 - time.monotonic()))
+            pause = max(0.0, self.last_request + 1.0 - time.monotonic())
+            if pause > remaining:
+                raise TimeoutError("ChatGPT history refresh deadline exceeded")
+            time.sleep(pause)
             self.last_request = time.monotonic()
             self.requests += 1
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("ChatGPT history refresh deadline exceeded")
             response = self.session.request(
                 "POST" if initialize else "GET",
                 self.origin + path,
@@ -333,8 +372,12 @@ class ChatGPTClient:
                 if initialize
                 else None,
                 allow_redirects=False,
-                timeout=30,
+                timeout=min(30.0, remaining),
             )
+            if response.status_code == 429:
+                self.retry_at = _retry_at(
+                    response.headers.get("Retry-After"), datetime.now(UTC)
+                )
             if response.status_code == 401 and attempt == 0:
                 updated = AuthFile.model_validate_json(
                     self.auth_path.read_text()
@@ -431,7 +474,7 @@ class ChatGPTClient:
                 assert page_project.cursor is not None
                 if page_project.cursor in seen:
                     raise ValueError("ChatGPT project history repeated a cursor")
-                seen.add(cursor)
+                seen.add(page_project.cursor)
                 cursor = page_project.cursor
         return conversations
 
@@ -473,12 +516,19 @@ class ChatGPTProProvider(ProviderAccount):
         directory.chmod(0o700)
         with (directory / "ledger.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            client = ChatGPTClient(self.auth_path, origin=settings.chatgpt_pro.base_url)
+            client = ChatGPTClient(
+                self.auth_path,
+                origin=settings.chatgpt_pro.base_url,
+                refresh_deadline_seconds=settings.chatgpt_pro.refresh_deadline_seconds,
+            )
+            ledger_path = directory / "ledger.json"
+            ledger: Ledger | None = None
+            attempt_started = False
+            completed = False
             try:
                 if _digest("chatgpt-pro", client.tokens.account_id) != self.account_id:
                     raise ValueError("ChatGPT account changed before collection")
                 now = datetime.now(UTC)
-                ledger_path = directory / "ledger.json"
                 ledger = (
                     Ledger.model_validate_json(ledger_path.read_text())
                     if ledger_path.exists()
@@ -492,6 +542,27 @@ class ChatGPTProProvider(ProviderAccount):
                     raise ValueError(
                         "ChatGPT accounting ledger belongs to another account"
                     )
+                if ledger.cooldown_until is not None and ledger.cooldown_until > now:
+                    response = requests.Response()
+                    response.status_code = 429
+                    response.headers["Retry-After"] = str(
+                        ceil((ledger.cooldown_until - now).total_seconds())
+                    )
+                    raise requests.HTTPError(
+                        "ChatGPT HTTP 429; history usage unavailable",
+                        response=response,
+                    )
+                cutoff = now - WEEK
+                if ledger.server_reset is not None and ledger.server_reset > now:
+                    cutoff = min(cutoff, ledger.server_reset - WEEK)
+                history_cutoff = (
+                    cutoff
+                    if ledger.partial or not ledger.conversations
+                    else max(cutoff, ledger.observed_at)
+                )
+                attempt_started = True
+                ledger.partial = True
+                _save_ledger(ledger_path, ledger)
                 init = InitResponse.model_validate(
                     client.request("/backend-api/conversation/init", initialize=True)
                 )
@@ -509,12 +580,6 @@ class ChatGPTProProvider(ProviderAccount):
                     and ledger.first_unblocked_at is None
                 ):
                     ledger.first_unblocked_at = now
-                cutoff = now - WEEK
-                if ledger.server_reset is not None and ledger.server_reset > now:
-                    cutoff = min(cutoff, ledger.server_reset - WEEK)
-                history_cutoff = (
-                    max(cutoff, ledger.observed_at) if ledger.conversations else cutoff
-                )
                 for item in client.history(history_cutoff).values():
                     key = _digest(ledger.salt, item.id)
                     if ledger.conversations.get(key) == item.update_time:
@@ -528,16 +593,26 @@ class ChatGPTProProvider(ProviderAccount):
                         extract_finals(conversation, item.id, ledger.salt)
                     )
                     ledger.conversations[key] = item.update_time
+                    _save_ledger(ledger_path, ledger)
                 ledger.observed_at = now
-                _write_json_atomic(ledger_path, ledger.model_dump(mode="json"))
-                ledger_path.chmod(0o600)
-                return self.summarize(
+                ledger.partial = False
+                ledger.cooldown_until = None
+                result = self.summarize(
                     ledger, now, limit=settings.chatgpt_pro.weekly_limit
                 )
+                completed = True
+                return result
             finally:
+                if attempt_started:
+                    assert ledger is not None
+                    ledger.partial = not completed
+                    if not completed and client.retry_at is not None:
+                        ledger.cooldown_until = client.retry_at
+                    _save_ledger(ledger_path, ledger)
                 client.close()
 
     def summarize(self, ledger: Ledger, now: datetime, *, limit: int) -> ProUsage:
+        assert not ledger.partial
         server_reset = ledger.server_reset
         anchored = server_reset is not None and server_reset > now
         end = server_reset if anchored else now

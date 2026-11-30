@@ -72,6 +72,7 @@ class ChatGPTProSettings(BaseModel):
 
     auth_file: str | None = None
     base_url: str = "https://chatgpt.com"
+    refresh_deadline_seconds: float = Field(default=10.0, gt=0)
     weekly_limit: int = Field(default=50, gt=0)
 
 
