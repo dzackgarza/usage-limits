@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from usage_limits.providers.antigravity import AntigravityAccount
 
 
+@pytest.mark.live
 def test_versioned_client_identity_returns_all_authoritative_summary_windows() -> None:
     provider = AntigravityAccount.resolve_accounts()[0]
 

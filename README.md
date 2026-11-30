@@ -270,7 +270,9 @@ usage-window refresh times.
 
 ## Development
 
-- `just check`: Run lint, typecheck, and tests.
+- `just check`: Run lint, typecheck, and all tests (requires a configured live-provider environment).
+- `just test-hosted`: Run credential-independent acceptance. Install Bun and gum for the actual native credential lookup and terminal login boundary. GitHub Check and Publish share this acceptance action and build the package.
+- `just test-live`: Run tests requiring live endpoints or actual provider accounts. Configure providers using the setup instructions above. Missing credentials, rejected requests and unavailable endpoints fail acceptance. To verify one configured provider, run `just test-live tests/test_codex.py`; a subset is not full live acceptance. Do not copy personal credentials to hosted CI.
 
 - `just bump`: Increment the patch version and tag it.
 

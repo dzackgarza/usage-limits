@@ -49,6 +49,14 @@ typecheck:
 test *ARGS:
     uv run pytest {{ARGS}}
 
+[doc("Run credential-independent hosted acceptance (including real local tools)")]
+test-hosted:
+    uv run pytest -m "not live"
+
+[doc("Run actual configured live-provider acceptance; missing credentials fail")]
+test-live *ARGS:
+    uv run pytest -m live {{ARGS}}
+
 [doc("Print usage limits as JSON")]
 collect *ARGS:
     uv run usage-limits --json {{ARGS}}

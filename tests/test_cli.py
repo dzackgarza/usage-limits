@@ -9,7 +9,10 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 
+
+@pytest.mark.live
 def test_cli_runs_full_collection_pipeline() -> None:
     """Invoke usage-limits on one provider via the actual CLI entrypoint."""
     result = subprocess.run(
