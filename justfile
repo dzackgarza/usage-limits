@@ -12,10 +12,9 @@ ai_review_ci_workflow_template_version := "1"
 ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
-[doc("Set up the project (uv venv + install)")]
+[doc("Prepare the locked project and test environment explicitly.")]
 setup:
-    uv venv
-    uv sync --all-groups
+    uv sync --frozen --all-groups
 
 [doc("Run the full check suite")]
 check: lint typecheck test
@@ -45,9 +44,28 @@ lint:
 typecheck:
     uv run mypy -p usage_limits
 
-[doc("Run tests")]
+[doc("Run explicit broader test acceptance with the prepared environment.")]
 test *ARGS:
-    uv run pytest {{ARGS}}
+    uv run --no-sync pytest {{ARGS}}
+
+[doc("Run one test file or exact pytest node suffix with bounded retained evidence.")]
+test-file file case="":
+    @ai-test-focus --runner pytest --file {{quote(file)}} {{if case == "" { "" } else { "--case " + quote(case) }}}
+
+[doc("Check formatting and lint for one source file; dependency-wide typing remains in typecheck/CI.")]
+check-file $file:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    test -f "$file"
+    logs="$(git rev-parse --path-format=absolute --git-common-dir)/ai-review-ci/check-file"
+    mkdir -p "$logs"
+    log="$(mktemp "$logs/run-XXXXXX.log")"
+    printf 'Selected file: %s\nFull log: %s\n' "$file" "$log" | tee "$log"
+    trap 'status=$?; printf "Exit: %s; elapsed: %ss\n" "$status" "$SECONDS" | tee -a "$log"' EXIT
+    {
+        timeout 60 uv run --no-sync ruff check "$file"
+        timeout 60 uv run --no-sync ruff format --check "$file"
+    } 2>&1 | tee -a "$log"
 
 [doc("Print usage limits as JSON")]
 collect *ARGS:
