@@ -168,9 +168,8 @@ class OpenCodeZenProvider(ProviderAccount):
     name = "OpenCode Zen"
     state_dir = "opencode_zen"
 
-    # Defaults — override via config
-    API_BASE = "https://opencode.ai/zen/v1"
-    PROBE_MODEL = "deepseek-v4-flash-free"
+    API_BASE = "https://opencode.ai/inference/openai/v1"
+    PROBE_MODEL = "deepseek-v4.1-flash-free"
 
     def __init__(self) -> None:
         super().__init__()
@@ -210,7 +209,6 @@ class OpenCodeZenProvider(ProviderAccount):
         pass
 
 
-# Backward-compat alias
 OpenCodeProvider = OpenCodeGoProvider
 
 
