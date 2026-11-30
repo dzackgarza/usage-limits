@@ -51,7 +51,7 @@ test *ARGS:
 
 [doc("Run credential-independent hosted acceptance (including real local tools)")]
 test-hosted:
-    uv run pytest -m "not live"
+    uv run python scripts/test_hosted.py
 
 [doc("Run actual configured live-provider acceptance; missing credentials fail")]
 test-live *ARGS:
