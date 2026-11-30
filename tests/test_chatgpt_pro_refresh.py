@@ -4,17 +4,31 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import TracebackType
 
 from pydantic import JsonValue
 
-from usage_limits.providers.chatgpt_pro import ChatGPTClient
+from tests.fixtures.chatgpt_pro_history import CAPTURED_NODES
+from usage_limits.contracts import UsageCollection
+from usage_limits.providers.chatgpt_pro import (
+    Author,
+    ChatGPTClient,
+    Conversation,
+    Ledger,
+    Message,
+    MessageMetadata,
+    Node,
+)
 
 
 @dataclass(frozen=True)
@@ -120,3 +134,203 @@ def test_explicit_origin_is_used_for_requests(tmp_path: Path) -> None:
             response = client.request("/backend-api/conversation/init", initialize=True)
         assert response == {"model_limits": []}
         assert server.requests == ["/backend-api/conversation/init"]
+
+
+def _write_config(
+    home: Path,
+    origin: str,
+    auth_path: Path,
+    refresh_deadline_seconds: float | None = None,
+) -> None:
+    path = home / ".config" / "usage-limits" / "config.toml"
+    path.parent.mkdir(parents=True)
+    deadline = (
+        f"refresh_deadline_seconds = {refresh_deadline_seconds}\n"
+        if refresh_deadline_seconds is not None
+        else ""
+    )
+    path.write_text(
+        "[chatgpt_pro]\n"
+        f'base_url = "{origin}"\n'
+        f'auth_file = "{auth_path}"\n'
+        "weekly_limit = 50\n" + deadline
+    )
+
+
+def _run_cli(home: Path) -> UsageCollection:
+    proxy_names = {
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    }
+    env = {key: value for key, value in os.environ.items() if key not in proxy_names}
+    env.update(
+        {
+            "HOME": str(home),
+            "CODEX_HOME": str(home / ".codex"),
+            "NO_PROXY": "127.0.0.1,localhost",
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "usage_limits", "--json", "--provider", "chatgpt-pro"],
+        cwd=Path(__file__).parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    return UsageCollection.model_validate_json(result.stdout)
+
+
+def _conversation_payload() -> JsonValue:
+    offset = datetime.now(UTC).timestamp() - max(node[3] for node in CAPTURED_NODES)
+    nodes = {
+        str(key): Node(
+            parent=str(parent) if parent is not None else None,
+            children=[
+                str(child)
+                for child, child_parent, *_ in CAPTURED_NODES
+                if child_parent == key
+            ],
+            message=Message(
+                id=str(key),
+                author=Author(role=role),
+                create_time=timestamp + offset,
+                status="finished_successfully",
+                end_turn=end_turn,
+                recipient=recipient,
+                metadata=MessageMetadata(
+                    model_slug="gpt-6-pro", turn_exchange_id=f"exchange-{key < 30}"
+                ),
+            ),
+        )
+        for key, parent, role, timestamp, end_turn, recipient in CAPTURED_NODES
+    }
+    return Conversation(mapping=nodes, current_node="35").model_dump(mode="json")
+
+
+def _history_routes(
+    second_detail: CapturedResponse,
+) -> dict[str, CapturedResponse]:
+    now = datetime.now(UTC).isoformat()
+    return {
+        "/backend-api/conversation/init": CapturedResponse({"model_limits": []}),
+        "/backend-api/conversations?offset=0&limit=100&order=updated&is_archived=false": CapturedResponse(
+            {
+                "items": [
+                    {"id": "conversation-a", "update_time": now},
+                    {"id": "conversation-b", "update_time": now},
+                ],
+                "total": 2,
+            }
+        ),
+        "/backend-api/conversations?offset=0&limit=100&order=updated&is_archived=true": CapturedResponse(
+            {"items": [], "total": 0}
+        ),
+        "/backend-api/gizmos/snorlax/sidebar?owned_only=true&conversations_per_gizmo=0": CapturedResponse(
+            {"items": [], "cursor": None}
+        ),
+        "/backend-api/conversation/conversation-a": CapturedResponse(
+            _conversation_payload()
+        ),
+        "/backend-api/conversation/conversation-b": second_detail,
+    }
+
+
+def _ledger(home: Path) -> Ledger:
+    paths = list(
+        (home / ".local" / "state" / "chatgpt_pro_usage").glob("*/ledger.json")
+    )
+    assert len(paths) == 1
+    return Ledger.model_validate_json(paths[0].read_text())
+
+
+def _write_ledger(home: Path, ledger: Ledger) -> None:
+    paths = list(
+        (home / ".local" / "state" / "chatgpt_pro_usage").glob("*/ledger.json")
+    )
+    assert len(paths) == 1
+    paths[0].write_text(ledger.model_dump_json())
+
+
+def test_rate_limit_saves_progress_and_honors_retry_after(tmp_path: Path) -> None:
+    routes = _history_routes(
+        CapturedResponse(
+            {"error": "rate_limited"},
+            status=429,
+            headers={"Retry-After": "300"},
+        )
+    )
+    with LocalChatGPT(routes) as server:
+        auth_path = _write_auth(tmp_path)
+        _write_config(tmp_path, server.origin, auth_path)
+        first = _run_cli(tmp_path)
+        snapshot = first.providers[0]
+        assert snapshot.status == "rate_limited"
+        assert snapshot.rows == []
+        assert snapshot.errors[0].type == "httperror"
+        ledger = _ledger(tmp_path)
+        assert ledger.partial
+        assert len(ledger.conversations) == 1
+        assert len(ledger.finals) == 2
+        assert ledger.cooldown_until is not None
+        request_count = len(server.requests)
+        second = _run_cli(tmp_path)
+        assert second.providers[0].status == "rate_limited"
+        assert second.providers[0].rows == []
+        assert len(server.requests) == request_count
+
+
+def test_resume_finishes_without_recrawling_saved_conversations(tmp_path: Path) -> None:
+    routes = _history_routes(
+        CapturedResponse(
+            {"error": "rate_limited"},
+            status=429,
+            headers={"Retry-After": "300"},
+        )
+    )
+    with LocalChatGPT(routes) as server:
+        auth_path = _write_auth(tmp_path)
+        _write_config(tmp_path, server.origin, auth_path)
+        _run_cli(tmp_path)
+        ledger = _ledger(tmp_path)
+        ledger.cooldown_until = datetime.now(UTC) - timedelta(seconds=1)
+        _write_ledger(tmp_path, ledger)
+        server.routes["/backend-api/conversation/conversation-b"] = CapturedResponse(
+            _conversation_payload()
+        )
+        resumed = _run_cli(tmp_path)
+        snapshot = resumed.providers[0]
+        assert snapshot.status == "ok"
+        assert snapshot.rows[0].pct_used == 8
+        assert snapshot.metadata["accounting"]["raw_finals"] == 4
+        completed = _ledger(tmp_path)
+        assert not completed.partial
+        assert len(completed.conversations) == 2
+        assert len(completed.finals) == 4
+        detail_paths = [
+            path
+            for path in server.requests
+            if path.startswith("/backend-api/conversation/conversation-")
+        ]
+        assert detail_paths.count("/backend-api/conversation/conversation-a") == 1
+        assert detail_paths.count("/backend-api/conversation/conversation-b") == 2
+
+
+def test_refresh_deadline_preserves_partial_progress(tmp_path: Path) -> None:
+    routes = _history_routes(CapturedResponse(_conversation_payload()))
+    with LocalChatGPT(routes) as server:
+        auth_path = _write_auth(tmp_path)
+        _write_config(tmp_path, server.origin, auth_path, refresh_deadline_seconds=4.5)
+        collection = _run_cli(tmp_path)
+        snapshot = collection.providers[0]
+        assert snapshot.status == "error"
+        assert snapshot.rows == []
+        assert snapshot.errors[0].type == "timeouterror"
+        ledger = _ledger(tmp_path)
+        assert ledger.partial
+        assert len(ledger.conversations) < 2
