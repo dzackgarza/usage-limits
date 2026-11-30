@@ -25,11 +25,11 @@ test-ci:
 
 [doc("Run the commit-tier QC gate (delegated to ai-review-ci)")]
 test-commit:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
+    @ai-review-ci local-check --scope staged
 
 [doc("Run the push-tier QC gate (delegated to ai-review-ci)")]
 test-push:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push
+    @ai-review-ci local-check --scope push
 
 [doc("Format and auto-fix")]
 fmt:
