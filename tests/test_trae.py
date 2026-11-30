@@ -8,6 +8,8 @@ ide_user_ent_usage endpoint to get per-plan quota data.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from usage_limits.providers.trae import TraeProvider
@@ -29,3 +31,24 @@ def test_trae_live_api() -> None:
         assert row.pct_used >= 0
         assert isinstance(row.is_exhausted, bool)
         assert row.reset_at is not None, f"reset_at is None for {row.identifier}"
+
+
+def test_trae_routes_current_storage_to_account_region() -> None:
+    """Redacted current Singapore auth record, encrypted with the real format."""
+    provider = TraeProvider()
+    provider.state_db = Path(__file__).parent / "fixtures/trae-storage-sg.json"
+    assert provider.get_access_token() == "fixture"
+    assert provider.get_api_origin() == "https://growsg-normal.trae.ai"
+
+
+def test_trae_routes_legacy_storage_to_account_region() -> None:
+    provider = TraeProvider()
+    provider.state_db = Path(__file__).parent / "fixtures/trae-storage-legacy.json"
+    assert provider.get_api_origin() == "https://growva-normal.trae.ai"
+
+
+def test_trae_rejects_unknown_host_before_network_request() -> None:
+    provider = TraeProvider()
+    provider.state_db = Path(__file__).parent / "fixtures/trae-storage-unknown.json"
+    with pytest.raises(ValueError):
+        provider.fetch_raw()

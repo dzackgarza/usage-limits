@@ -1,4 +1,9 @@
-"""Trae usage limits provider."""
+"""Trae usage limits provider.
+
+The ByteCrypto salt arrays originate from the Rust implementation.
+Product tier order is Free, Lite, Trial, Pro, Pro+, Ultra (highest index
+wins). The quota resets at the start of the next entitlement period.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +11,8 @@ import base64
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
+from urllib.parse import urlsplit
 
 import requests
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -15,13 +21,11 @@ from cryptography.hazmat.primitives.padding import PKCS7
 from usage_limits.base import ProviderAccount
 from usage_limits.table import UsageRow
 
-# ByteCrypto constants
 BYTE_CRYPTO_HEADER_LEN = 6
 BYTE_CRYPTO_SHA512_LEN = 64
 BYTE_CRYPTO_RANDOM_KEY_LEN = 32
 BYTE_CRYPTO_PREFIX_AES = bytes([116, 99, 5, 16, 0, 0])
 
-# Salt arrays from Rust source
 BYTE_CRYPTO_AES_A = bytes(
     [
         82,
@@ -169,14 +173,12 @@ def byte_crypto_decrypt(encrypted_b64: str) -> str:
     """
     encrypted_data = base64.b64decode(encrypted_b64)
 
-    # Verify header
     if not encrypted_data.startswith(BYTE_CRYPTO_PREFIX_AES):
         raise ValueError("Invalid ByteCrypto header")
 
     if len(encrypted_data) <= BYTE_CRYPTO_HEADER_LEN + BYTE_CRYPTO_RANDOM_KEY_LEN:
         raise ValueError("ByteCrypto data too short")
 
-    # Extract key material and ciphertext
     key_material = encrypted_data[
         BYTE_CRYPTO_HEADER_LEN : BYTE_CRYPTO_HEADER_LEN + BYTE_CRYPTO_RANDOM_KEY_LEN
     ]
@@ -185,33 +187,25 @@ def byte_crypto_decrypt(encrypted_b64: str) -> str:
     if len(ciphertext) == 0 or len(ciphertext) % 16 != 0:
         raise ValueError("Invalid ciphertext length")
 
-    # Derive AES key and IV
-    # Step 1: SHA-512 of key_material
     key_hash = hashlib.sha512(key_material).digest()
 
-    # Step 2: Compute salt = AES_A XOR AES_B
     salt = bytes(
         a ^ b for a, b in zip(BYTE_CRYPTO_AES_A, BYTE_CRYPTO_AES_B, strict=True)
     )
 
-    # Step 3: Merge key_hash + salt, then SHA-512 again
     merge = key_hash + salt
     merged_hash = hashlib.sha512(merge).digest()
 
-    # Step 4: Extract AES key (first 16 bytes) and IV (next 16 bytes)
     aes_key = merged_hash[:16]
     iv = merged_hash[16:32]
 
-    # Decrypt
     cipher = Cipher(algorithms.AES(aes_key), modes.CBC(iv))
     decryptor = cipher.decryptor()
     decrypted_padded = decryptor.update(ciphertext) + decryptor.finalize()
 
-    # Unpad PKCS7
     unpadder = PKCS7(128).unpadder()
     decrypted = unpadder.update(decrypted_padded) + unpadder.finalize()
 
-    # Verify integrity: first 64 bytes are SHA-512 of plaintext
     if len(decrypted) < BYTE_CRYPTO_SHA512_LEN:
         raise ValueError("Decrypted data too short")
 
@@ -261,8 +255,7 @@ class TraeUsageResponse(TypedDict):
     user_entitlement_pack_list: list[TraeEntitlementPack]
 
 
-# Product type priorities (higher index = higher tier)
-PRODUCT_TIER_ORDER = [0, 8, 9, 1, 4, 6]  # Free, Lite, Trial, Pro, Pro+, Ultra
+PRODUCT_TIER_ORDER = [0, 8, 9, 1, 4, 6]
 PRODUCT_NAMES = {
     0: "Free",
     1: "Pro",
@@ -275,13 +268,13 @@ PRODUCT_NAMES = {
     9: "Trial",
 }
 
-# Region origins — override via config.trae.region_origins
-REGION_ORIGINS = {
-    "CN": "https://grow-normal.trae.ai",
-    "SG": "https://growsg-normal.trae.ai",
-    "US": "https://growva-normal.trae.ai",
-    "USTTP": "https://grow-normal.traeapi.us",
-}
+TraeStorage = TypedDict("TraeStorage", {"iCubeAuthInfo://icube.cloudide": str})
+
+
+class TraeAuth(TypedDict):
+    token: str
+    host: NotRequired[str]
+    loginHost: NotRequired[str]
 
 
 class TraeProvider(ProviderAccount):
@@ -301,36 +294,36 @@ class TraeProvider(ProviderAccount):
     def provider_name(self) -> str:
         return "Trae"
 
+    def _read_auth(self) -> TraeAuth:
+        storage = cast(TraeStorage, json.loads(self.state_db.read_text()))
+        auth = cast(
+            TraeAuth,
+            json.loads(byte_crypto_decrypt(storage["iCubeAuthInfo://icube.cloudide"])),
+        )
+        assert isinstance(auth["token"], str)
+        return auth
+
     def get_access_token(self) -> str:
-        with open(self.state_db) as f:
-            storage = json.load(f)
-        auth_info_b64 = storage["iCubeAuthInfo://icube.cloudide"]
-        auth_data: dict[str, object] = json.loads(byte_crypto_decrypt(auth_info_b64))
-        token = auth_data["token"]
-        assert isinstance(token, str)
-        return token
+        return self._read_auth()["token"]
 
     def get_api_origin(self) -> str:
-        """Determine API origin from stored auth or default to CN."""
-        try:
-            with open(self.state_db) as f:
-                storage = json.load(f)
-            auth_info_b64 = storage["iCubeAuthInfo://icube.cloudide"]
-            auth_data = json.loads(byte_crypto_decrypt(auth_info_b64))
-            login_host = auth_data.get("loginHost", "")
-            if "traeapi.us" in login_host:
-                return REGION_ORIGINS["USTTP"]
-            if "growsg" in login_host:
-                return REGION_ORIGINS["SG"]
-            if "growva" in login_host:
-                return REGION_ORIGINS["US"]
-        except KeyError, json.JSONDecodeError, ValueError:
-            pass
-        return REGION_ORIGINS["CN"]
+        """Route credentials using the stored account host, never a guessed region."""
+        return self._api_origin(self._read_auth())
+
+    def _api_origin(self, auth: TraeAuth) -> str:
+        from usage_limits.config import TraeSettings, settings
+
+        host = auth["host"] if "host" in auth else auth["loginHost"]
+        hostname = urlsplit(host if "://" in host else f"//{host}").hostname
+        for region, origin in TraeSettings().region_origins.items():
+            if urlsplit(origin).hostname == hostname:
+                return settings.trae.region_origins[region]
+        raise ValueError(f"Unrecognized Trae account host: {hostname!r}")
 
     def fetch_raw(self) -> TraeUsageResponse:
-        access_token = self.get_access_token()
-        origin = self.get_api_origin()
+        auth = self._read_auth()
+        access_token = auth["token"]
+        origin = self._api_origin(auth)
         usage_url = f"{origin}/trae/api/v1/pay/ide_user_ent_usage"
 
         resp = requests.post(
@@ -353,7 +346,6 @@ class TraeProvider(ProviderAccount):
         if not packs:
             return rows
 
-        # Find highest-tier pack
         def tier_priority(pack: TraeEntitlementPack) -> int:
             pt = pack["entitlement_base_info"]["product_type"]
             if pt in PRODUCT_TIER_ORDER:
@@ -364,12 +356,10 @@ class TraeProvider(ProviderAccount):
 
         base_info = best_pack["entitlement_base_info"]
 
-        # Reset at the start of the next entitlement period
         reset_at = datetime.fromtimestamp(base_info["end_time"] + 1, tz=UTC)
 
         usage = best_pack["usage"]
 
-        # Quota is nested in product_extra.subscription_extra.quota
         product_extra = base_info["product_extra"]
         subscription_extra = product_extra["subscription_extra"]
         if subscription_extra is not None:
@@ -388,7 +378,6 @@ class TraeProvider(ProviderAccount):
                     )
                 )
 
-            # Also report bonus quota if present
             bonus_limit = quota["bonus_usage_limit"]
             bonus_used = usage["bonus_usage_amount"]
 
