@@ -334,3 +334,41 @@ def test_refresh_deadline_preserves_partial_progress(tmp_path: Path) -> None:
         ledger = _ledger(tmp_path)
         assert ledger.partial
         assert len(ledger.conversations) < 2
+
+
+def test_repeated_project_cursor_stops_before_another_request(tmp_path: Path) -> None:
+    now = datetime.now(UTC).isoformat()
+    project_page = CapturedResponse(
+        {
+            "items": [{"id": "project-conversation", "update_time": now}],
+            "cursor": "repeat",
+        }
+    )
+    routes = {
+        "/backend-api/conversation/init": CapturedResponse({"model_limits": []}),
+        "/backend-api/conversations?offset=0&limit=100&order=updated&is_archived=false": CapturedResponse(
+            {"items": [], "total": 0}
+        ),
+        "/backend-api/conversations?offset=0&limit=100&order=updated&is_archived=true": CapturedResponse(
+            {"items": [], "total": 0}
+        ),
+        "/backend-api/gizmos/snorlax/sidebar?owned_only=true&conversations_per_gizmo=0": CapturedResponse(
+            {"items": [{"gizmo": {"gizmo": {"id": "project"}}}], "cursor": None}
+        ),
+        "/backend-api/gizmos/project/conversations?cursor=0": project_page,
+        "/backend-api/gizmos/project/conversations?cursor=repeat": project_page,
+    }
+    with LocalChatGPT(routes) as server:
+        auth_path = _write_auth(tmp_path)
+        _write_config(tmp_path, server.origin, auth_path)
+        collection = _run_cli(tmp_path)
+        snapshot = collection.providers[0]
+        assert snapshot.status == "error"
+        assert snapshot.rows == []
+        assert snapshot.errors[0].type == "valueerror"
+        project_requests = [
+            path
+            for path in server.requests
+            if path.startswith("/backend-api/gizmos/project/")
+        ]
+        assert len(project_requests) == 2
