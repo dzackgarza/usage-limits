@@ -1,8 +1,8 @@
 """OpenCode Go / Zen usage limits providers.
 
 * OpenCodeGoProvider — fetches /workspace/{id}/go
-* OpenCodeZenProvider — pings the free inference endpoint; a real response
-  means the service is available (100%). No auth required.
+* OpenCodeZenProvider — probes free inference availability without credentials.
+  Accepted requests show 0% used; rate-limited requests show 100% used.
 """
 
 from __future__ import annotations
@@ -159,9 +159,9 @@ class OpenCodeGoProvider(ProviderAccount):
 class OpenCodeZenProvider(ProviderAccount):
     """OpenCode Zen health check.
 
-    Pings the free inference endpoint. A real response means the service
-    is available — show 100%. Any error (timeout, 5xx, 4xx) propagates.
-    No auth required.
+    An accepted free inference request shows 0% used; HTTP 429 shows 100%
+    used. Other HTTP errors and timeouts propagate. This is an availability
+    indicator, not a metered usage total.
     """
 
     slug = "opencode-zen"
