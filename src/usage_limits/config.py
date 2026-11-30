@@ -17,10 +17,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-# ---------------------------------------------------------------------------
-# Path resolution helper  (defined first so it's safe to import early)
-# ---------------------------------------------------------------------------
-
 
 def resolve_path(raw: str) -> Path:
     """Expand ``~`` and resolve ``$HOME``-relative paths.
@@ -33,11 +29,6 @@ def resolve_path(raw: str) -> Path:
     if p.is_absolute():
         return p
     return Path.home() / p
-
-
-# ---------------------------------------------------------------------------
-# Per-section models
-# ---------------------------------------------------------------------------
 
 
 class CoreSettings(BaseModel):
@@ -62,10 +53,6 @@ class AntigravitySettings(BaseModel):
         "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
     )
     client_secret: str = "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"
-    # Antigravity CLI runs on the "daily" release channel, which enforces quota
-    # against daily-cloudcode-pa — a *separate* backend from production
-    # cloudcode-pa with its own pools. Querying production reports quota as fully
-    # available while the CLI is rate-limited, so we must hit the same host.
     cloudcode_base_url: str = "https://daily-cloudcode-pa.googleapis.com"
     oauth_token_endpoint: str = "https://oauth2.googleapis.com/token"
 
@@ -84,6 +71,7 @@ class ChatGPTProSettings(BaseModel):
     """Explicit assumptions for the ChatGPT history meter."""
 
     auth_file: str | None = None
+    base_url: str = "https://chatgpt.com"
     weekly_limit: int = Field(default=50, gt=0)
 
 
@@ -157,11 +145,6 @@ class PathsSettings(BaseModel):
     freebuff_credentials: str = "~/.config/manicode/credentials.json"
 
 
-# ---------------------------------------------------------------------------
-# Root model
-# ---------------------------------------------------------------------------
-
-
 class Settings(BaseModel):
     core: CoreSettings = CoreSettings()
     ntfy: NtfySettings = NtfySettings()
@@ -182,10 +165,6 @@ class Settings(BaseModel):
     freebuff: FreebuffSettings = FreebuffSettings()
     openmath: OpenMathSettings = OpenMathSettings()
 
-
-# ---------------------------------------------------------------------------
-# Loading
-# ---------------------------------------------------------------------------
 
 _DEFAULT_CONFIG_PATH = Path("~/.config/usage-limits/config.toml").expanduser()
 
@@ -213,24 +192,6 @@ def load_settings(path: Path | None = None) -> Settings:
     return Settings.model_validate(raw)
 
 
-# ---------------------------------------------------------------------------
-# Lazy module-level singleton
-# ---------------------------------------------------------------------------
-#
-# Providers MUST NOT ``from usage_limits.config import settings`` at module
-# level — that would fail during the import cycle (config -> __init__ ->
-# registry -> providers -> config).  Instead they either:
-#
-#   a) ``import usage_limits.config as _config`` at module level and access
-#      ``_config.settings`` inside methods (safe because the module is in
-#      sys.modules by the time any method runs).
-#   b) ``from usage_limits.config import resolve_path`` at module level
-#      (resolve_path is defined first and never references settings).
-#
-# The ``get_settings()`` function below is the safe entry point for other
-# modules that know they are outside the cycle.
-
-
 _settings: Settings | None = None
 
 
@@ -242,5 +203,4 @@ def get_settings() -> Settings:
     return _settings
 
 
-# For modules outside the import cycle that can safely ``from usage_limits.config import settings``:
 settings = get_settings()

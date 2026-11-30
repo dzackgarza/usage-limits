@@ -45,7 +45,6 @@ class Tokens(BaseModel):
 
     @model_validator(mode="after")
     def same_account(self) -> Tokens:
-        # txcript's account_id_from_token reads this same OAuth JWT claim.
         encoded = self.access_token.split(".")[1]
         claims = TokenClaims.model_validate(
             json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
@@ -274,7 +273,6 @@ def extract_finals(
     for (user, exchange, model), members in candidates.items():
         if len(members) < 2:
             continue
-        # Require internal/tool continuation between every pair of serial finals.
         ordered = sorted(
             members, key=lambda member: len(_ancestry(conversation, member))
         )
@@ -301,8 +299,9 @@ def extract_finals(
 class ChatGPTClient:
     """Read Codex-owned auth and space every request, including a 401 retry."""
 
-    def __init__(self, auth_path: Path) -> None:
+    def __init__(self, auth_path: Path, *, origin: str = ORIGIN) -> None:
         self.auth_path = auth_path
+        self.origin = origin
         self.tokens = AuthFile.model_validate_json(auth_path.read_text()).tokens
         self.session = browser_requests.Session(impersonate="chrome")
         self.last_request = 0.0
@@ -322,13 +321,13 @@ class ChatGPTClient:
             self.requests += 1
             response = self.session.request(
                 "POST" if initialize else "GET",
-                ORIGIN + path,
+                self.origin + path,
                 headers={
                     "Authorization": f"Bearer {self.tokens.access_token}",
                     "ChatGPT-Account-ID": self.tokens.account_id,
                     "originator": "usage-limits",
                     "Accept": "application/json",
-                    "Referer": ORIGIN + "/",
+                    "Referer": self.origin + "/",
                 },
                 json={"model": "gpt-6-pro", "timezone_offset_min": 0, "timezone": "UTC"}
                 if initialize
@@ -467,7 +466,6 @@ class ChatGPTProProvider(ProviderAccount):
     def availability(self, rows: list[UsageRow]) -> list[ModelAvailability]:
         if any(row.is_exhausted for row in rows):
             return super().availability(rows)
-        # A history estimate supplies no affirmative access/remaining signal.
         return []
 
     def fetch_raw(self) -> ProUsage:
@@ -475,7 +473,7 @@ class ChatGPTProProvider(ProviderAccount):
         directory.chmod(0o700)
         with (directory / "ledger.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            client = ChatGPTClient(self.auth_path)
+            client = ChatGPTClient(self.auth_path, origin=settings.chatgpt_pro.base_url)
             try:
                 if _digest("chatgpt-pro", client.tokens.account_id) != self.account_id:
                     raise ValueError("ChatGPT account changed before collection")
