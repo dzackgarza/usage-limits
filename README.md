@@ -65,7 +65,7 @@ field in `usage-limits providers list --json` is false.
 | OpenCode Go | Cookie scrape | Visit opencode.ai and log in via Chromium |
 | OpenCode Zen | API probe | Nothing — pings a free endpoint, no auth needed |
 | OpenMath | OpenMath session | Run `usage-limits login openmath` |
-| OpenRouter | OTLP trace sink | Start the built-in trace server with `OPENROUTER_SINK_TOKEN` set |
+| OpenRouter | Authenticated key metadata | Set `OPENROUTER_API_KEY` |
 | Trae | SQLite database | Have Trae installed and logged in |
 
 ## Provider setup
@@ -229,14 +229,24 @@ Run the same command again to replace an expired or revoked session.
 
 ### OpenRouter
 
-Usage is tracked by a built-in OTLP trace sink server that receives trace exports from OpenRouter and writes daily request counts to a state file.
+Set `OPENROUTER_API_KEY` and run `usage-limits --provider openrouter` or
+`usage-openrouter`. The provider reads `data.free_model_daily_requests` from
+[GET /api/v1/key](https://openrouter.ai/docs/api_reference/limits#checking-your-limits).
+It reports the service's used, limit and remaining counts for the UTC day, not a
+local trace estimate. The daily ceiling is selected by OpenRouter and the counter
+resets at midnight UTC. The legacy `openrouter.daily_limit` setting does not
+override that service-reported ceiling. Missing credentials or missing quota
+data fail explicitly.
 
-- **Setup**: Start the server with `usage-limits serve`, with `OPENROUTER_SINK_TOKEN` set in the environment.
-  Then configure OpenRouter to export OTLP traces to the server's `/v1/traces` endpoint.
+This is the free-model daily policy counter. Exempt accounts/endpoints, BYOK,
+paid traffic and per-minute limits are not described by this counter. The API does
+not identify enforcement exemptions, so this provider does not infer actual
+model/account availability. Reset notices describe only the daily policy counter.
+OpenRouter remains inactive by default; explicitly request its provider.
 
-- **File**: `~/.local/state/openrouter_usage/traces.json` — daily count map written by the sink server.
-
-- **Note**: Inactive by default — not collected unless explicitly enabled (no server running = no trace data).
+The existing OTLP sink (`usage-limits serve`, `OPENROUTER_SINK_TOKEN`) can still
+record locally observed traces in `~/.local/state/openrouter_usage/traces.json`.
+Those counts are not substituted for the provider's quota.
 
 ### Trae
 
