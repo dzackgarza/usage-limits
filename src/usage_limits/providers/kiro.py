@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from typing import NotRequired, TypedDict, cast
 
@@ -92,11 +93,14 @@ class KiroProvider(ProviderAccount):
 
     def _read_db(self) -> KiroStoredToken:
         """Read raw token data from the kiro-cli SQLite database."""
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute("SELECT value FROM auth_kv WHERE key = 'kirocli:social:token'")
-        row = cursor.fetchone()
-        conn.close()
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT value FROM auth_kv WHERE key = 'kirocli:social:token'"
+            )
+            row = cursor.fetchone()
 
         if row is None:
             raise FileNotFoundError(f"No credentials found in {self.db_path}")
@@ -105,13 +109,14 @@ class KiroProvider(ProviderAccount):
 
     def _get_profile_arn(self) -> str:
         """Get profileArn from the state table in the kiro-cli database."""
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT value FROM state WHERE key = 'api.codewhisperer.profile'"
-        )
-        row = cursor.fetchone()
-        conn.close()
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT value FROM state WHERE key = 'api.codewhisperer.profile'"
+            )
+            row = cursor.fetchone()
 
         if row is None:
             raise FileNotFoundError("No profile found in kiro-cli state table")

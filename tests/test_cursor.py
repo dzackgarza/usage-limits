@@ -9,6 +9,9 @@ Free plans have limit=0 — the provider treats this as exhausted (100%).
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+
 import pytest
 
 from usage_limits.providers.cursor import CursorProvider
@@ -46,3 +49,13 @@ def test_cursor_is_not_in_default_collection() -> None:
         provider for provider in list_providers() if provider.provider == "cursor"
     ]
     assert not registered.active
+
+
+def test_missing_cursor_database_is_not_created(tmp_path: Path) -> None:
+    provider = CursorProvider()
+    provider.state_db_abs = tmp_path / "state.vscdb"
+
+    with pytest.raises(sqlite3.OperationalError):
+        provider.get_access_token()
+
+    assert not provider.state_db_abs.exists()

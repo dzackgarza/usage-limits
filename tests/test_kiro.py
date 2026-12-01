@@ -77,6 +77,16 @@ def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:
     assert provider._read_db() == token
 
 
+def test_missing_kiro_database_is_not_created(tmp_path: Path) -> None:
+    provider = KiroProvider()
+    provider.db_path = tmp_path / "data.sqlite3"
+
+    with pytest.raises(sqlite3.OperationalError):
+        provider.get_credentials()
+
+    assert not provider.db_path.exists()
+
+
 def test_kiro_refresh_persists_rotated_refresh_token(tmp_path) -> None:
     """A refresh must replace both tokens in Kiro CLI's credential record."""
     db_path = tmp_path / "data.sqlite3"
