@@ -295,12 +295,15 @@ class TraeProvider(ProviderAccount):
         return "Trae"
 
     def _read_auth(self) -> TraeAuth:
-        storage = cast(TraeStorage, json.loads(self.state_db.read_text()))
+        storage = cast(
+            TraeStorage, json.loads(self.state_db.read_text(encoding="utf-8"))
+        )
         auth = cast(
             TraeAuth,
             json.loads(byte_crypto_decrypt(storage["iCubeAuthInfo://icube.cloudide"])),
         )
-        assert isinstance(auth["token"], str)
+        if not isinstance(auth["token"], str):
+            raise TypeError("Trae auth token must be a string")
         return auth
 
     def get_access_token(self) -> str:
@@ -313,7 +316,12 @@ class TraeProvider(ProviderAccount):
     def _api_origin(self, auth: TraeAuth) -> str:
         from usage_limits.config import TraeSettings, settings
 
-        host = auth["host"] if "host" in auth else auth["loginHost"]
+        if "host" in auth:
+            host = auth["host"]
+        elif "loginHost" in auth:
+            host = auth["loginHost"]
+        else:
+            raise KeyError("host")
         hostname = urlsplit(host if "://" in host else f"//{host}").hostname
         for region, origin in TraeSettings().region_origins.items():
             if urlsplit(origin).hostname == hostname:

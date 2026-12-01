@@ -52,3 +52,12 @@ def test_trae_rejects_unknown_host_before_network_request() -> None:
     provider.state_db = Path(__file__).parent / "fixtures/trae-storage-unknown.json"
     with pytest.raises(ValueError):
         provider.fetch_raw()
+
+
+def test_trae_rejects_nonstring_token_before_network_request() -> None:
+    provider = TraeProvider()
+    provider.state_db = (
+        Path(__file__).parent / "fixtures/trae-storage-invalid-token.json"
+    )
+    with pytest.raises(TypeError):
+        provider.fetch_raw()
