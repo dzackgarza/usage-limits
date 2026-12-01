@@ -151,3 +151,35 @@ def test_kiro_refresh_rejects_disappeared_credentials(
     with pytest.raises(expected):
         provider._persist_refreshed_token(original, refreshed)
     assert provider.db_path.exists() == database_exists
+
+
+def test_kiro_refresh_preserves_newer_login(tmp_path: Path) -> None:
+    """A delayed refresh must not overwrite credentials replaced by Kiro CLI."""
+    provider = KiroProvider()
+    provider.db_path = tmp_path / "data.sqlite3"
+    original = KiroStoredToken(
+        access_token="expired-access-token",
+        refresh_token="consumed-refresh-token",
+        expires_at="2026-10-26T00:00:00Z",
+    )
+    newer = KiroStoredToken(
+        access_token="new-login-access-token",
+        refresh_token="new-login-refresh-token",
+        expires_at="2026-12-02T00:00:00Z",
+    )
+    refreshed = KiroRefreshResponse(
+        accessToken="delayed-access-token",
+        refreshToken="delayed-refresh-token",
+        expiresIn=3600,
+        profileArn="arn:aws:codewhisperer:us-east-1:699475941385:profile/example",
+    )
+    with sqlite3.connect(provider.db_path) as conn:
+        conn.execute("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        conn.execute(
+            "INSERT INTO auth_kv VALUES (?, ?)",
+            ("kirocli:social:token", json.dumps(newer)),
+        )
+
+    with pytest.raises(RuntimeError):
+        provider._persist_refreshed_token(original, refreshed)
+    assert provider._read_db() == newer

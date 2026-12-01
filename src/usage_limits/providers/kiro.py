@@ -142,23 +142,31 @@ class KiroProvider(ProviderAccount):
         stored: KiroStoredToken,
         refreshed: KiroRefreshResponse,
     ) -> None:
-        stored["access_token"] = refreshed["accessToken"]
-        stored["refresh_token"] = refreshed["refreshToken"]
+        updated = stored.copy()
+        updated["access_token"] = refreshed["accessToken"]
+        updated["refresh_token"] = refreshed["refreshToken"]
         expires_at = datetime.now(tz=UTC) + timedelta(seconds=refreshed["expiresIn"])
-        stored["expires_at"] = expires_at.isoformat().replace("+00:00", "Z")
+        updated["expires_at"] = expires_at.isoformat().replace("+00:00", "Z")
 
-        with (
-            closing(
-                sqlite3.connect(self.db_path.as_uri() + "?mode=rw", uri=True)
-            ) as conn,
-            conn,
-        ):
-            cursor = conn.execute(
-                "UPDATE auth_kv SET value = ? WHERE key = 'kirocli:social:token'",
-                [json.dumps(stored)],
-            )
-            if cursor.rowcount != 1:
-                raise FileNotFoundError(f"No credentials found in {self.db_path}")
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=rw", uri=True)
+        ) as conn:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT value FROM auth_kv WHERE key = 'kirocli:social:token'"
+                ).fetchone()
+                if row is None:
+                    raise FileNotFoundError(f"No credentials found in {self.db_path}")
+                current = cast(KiroStoredToken, json.loads(row[0]))
+                if current != stored:
+                    raise RuntimeError("Kiro credentials changed during refresh")
+                cursor = conn.execute(
+                    "UPDATE auth_kv SET value = ? WHERE key = 'kirocli:social:token'",
+                    [json.dumps(updated)],
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError("Expected exactly one Kiro credential record")
 
     def get_credentials(self) -> KiroCredentials:
         data = self._read_db()
