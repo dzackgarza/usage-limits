@@ -121,6 +121,7 @@ Set the cap for your plan in `~/.config/usage-limits/config.toml`:
 ```toml
 [chatgpt_pro]
 weekly_limit = 50
+refresh_deadline_seconds = 10
 # auth_file = "/path/to/codex/auth.json"
 ```
 
@@ -136,12 +137,15 @@ On an HTTP 401, the provider rereads a changed credential for the same account a
 Run `codex login` if the credential needs renewal.
 
 Conversation contents enter the process during collection.
-Persistent state contains salted identifiers, timestamps, model and grouping data, and reset observations.
+Persistent state contains salted identifiers, timestamps, model and grouping data, reset observations, refresh progress, and any server-supplied rate-limit cooldown.
 The ledger is scoped to the authenticated account under `~/.local/state/chatgpt_pro_usage/`. Only changed conversations are fetched again.
 Later collections stop history pagination at the last successful observation.
+An interrupted or timed-out collection saves each completed conversation and resumes from refresh progress on the next collection; it never publishes partial history as a successful usage estimate.
 Successful collections are cached for five minutes.
-Requests are spaced and bounded; HTTP 429 starts a cooldown.
-Collection errors leave the ledger intact and report unavailable usage.
+Requests are spaced and bounded by `refresh_deadline_seconds`, which defaults to 10 seconds across the request crawl.
+An HTTP 429 with a valid `Retry-After` persists a cooldown until that time; later collections report the rate limit without making history requests.
+Without a valid `Retry-After`, the next collection makes a fresh attempt rather than inventing a local delay.
+Collection errors preserve the resumable ledger and report unavailable usage with no rows.
 
 ### Freebuff
 

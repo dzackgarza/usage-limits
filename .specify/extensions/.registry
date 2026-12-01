@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "extensions": {
+    "frontier-simplify": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:bc0195545f228281e019ad6657c657ab5bc8b2006ba2148529315a51f42499ea",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "opencode": [
+          "speckit.frontier-simplify.plan",
+          "speckit.frontier-simplify.audit"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-11-30T14:52:10.782956+00:00"
+    }
+  }
+}

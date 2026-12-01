@@ -78,6 +78,8 @@ class ChatGPTProSettings(BaseModel):
     """Explicit assumptions for the ChatGPT history meter."""
 
     auth_file: str | None = None
+    base_url: str = "https://chatgpt.com"
+    refresh_deadline_seconds: float = Field(default=10.0, gt=0)
     weekly_limit: int = Field(default=50, gt=0)
 
 
@@ -109,7 +111,7 @@ class DeepseekSettings(BaseModel):
 
 class OpenCodeSettings(BaseModel):
     auth_url: str = "https://opencode.ai/auth"
-    zen_api_base: str = "https://opencode.ai/zen/v1"
+    zen_api_base: str = "https://opencode.ai/inference/openai/v1"
     zen_probe_model: str = "deepseek-v4.1-flash-free"
 
 
