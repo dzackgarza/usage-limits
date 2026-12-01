@@ -147,11 +147,18 @@ class KiroProvider(ProviderAccount):
         expires_at = datetime.now(tz=UTC) + timedelta(seconds=refreshed["expiresIn"])
         stored["expires_at"] = expires_at.isoformat().replace("+00:00", "Z")
 
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute(
+        with (
+            closing(
+                sqlite3.connect(self.db_path.as_uri() + "?mode=rw", uri=True)
+            ) as conn,
+            conn,
+        ):
+            cursor = conn.execute(
                 "UPDATE auth_kv SET value = ? WHERE key = 'kirocli:social:token'",
                 [json.dumps(stored)],
             )
+            if cursor.rowcount != 1:
+                raise FileNotFoundError(f"No credentials found in {self.db_path}")
 
     def get_credentials(self) -> KiroCredentials:
         data = self._read_db()

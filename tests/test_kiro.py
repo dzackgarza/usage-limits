@@ -123,3 +123,31 @@ def test_kiro_refresh_persists_rotated_refresh_token(tmp_path) -> None:
     assert stored["access_token"] == "new-access-token"
     assert stored["refresh_token"] == "rotated-refresh-token"
     assert stored["provider"] == "Google"
+
+
+@pytest.mark.parametrize("database_exists", [False, True])
+def test_kiro_refresh_rejects_disappeared_credentials(
+    tmp_path: Path, database_exists: bool
+) -> None:
+    provider = KiroProvider()
+    provider.db_path = tmp_path / "data.sqlite3"
+    if database_exists:
+        with sqlite3.connect(provider.db_path) as conn:
+            conn.execute(
+                "CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+    original = KiroStoredToken(
+        access_token="expired-access-token",
+        refresh_token="consumed-refresh-token",
+        expires_at="2026-10-26T00:00:00Z",
+    )
+    refreshed = KiroRefreshResponse(
+        accessToken="new-access-token",
+        refreshToken="rotated-refresh-token",
+        expiresIn=3600,
+        profileArn="arn:aws:codewhisperer:us-east-1:699475941385:profile/example",
+    )
+    expected = FileNotFoundError if database_exists else sqlite3.OperationalError
+    with pytest.raises(expected):
+        provider._persist_refreshed_token(original, refreshed)
+    assert provider.db_path.exists() == database_exists
