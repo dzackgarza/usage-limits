@@ -27,22 +27,31 @@ def test_freebuff_to_rows_active() -> None:
 
     assert len(rows) == 2
 
-    # 1. Hourly Session Lease Limit
     lease = rows[0]
     assert lease.identifier == "Freebuff (Session Lease)"
-    # remainingMs = 3312343 (approx 55 mins remaining out of 1 hour / 3600000 ms)
-    # pct_used = 100 - round((3312343 / 3600000) * 100) = 100 - 92 = 8%
     assert lease.pct_used == 8
     assert lease.is_exhausted is False
     assert lease.reset_at == datetime(2026, 7, 7, 10, 11, 23, 977000, tzinfo=UTC)
 
-    # 2. Daily Session Quota Limit (Limit is 5 sessions)
     quota = rows[1]
-    assert quota.identifier == "Freebuff (Daily Quota)"
-    # limit = 5, recentCount = 1 => 20%
-    assert quota.pct_used == 20
+    assert quota.identifier == "Freebuff (Daily Freebucks)"
+    assert quota.pct_used == 60
     assert quota.is_exhausted is False
     assert quota.reset_at == datetime(2026, 7, 8, 7, 0, 0, tzinfo=UTC)
+
+
+def test_freebuff_to_rows_compact_session_with_model_limits() -> None:
+    provider = FreebuffProvider()
+    session_raw = json.loads((FIXTURE_DIR / "session_active.json").read_text())
+    session_raw.pop("rateLimit")
+    usage_raw = json.loads((FIXTURE_DIR / "usage.json").read_text())
+
+    raw: FreebuffRawPayload = {"session": session_raw, "usage": usage_raw}
+    rows = provider.to_rows(raw)
+
+    assert rows[1].identifier == "Freebuff (Daily Freebucks)"
+    assert rows[1].pct_used == 60
+    assert rows[1].reset_at == datetime(2026, 7, 8, 7, 0, 0, tzinfo=UTC)
 
 
 def test_freebuff_to_rows_none() -> None:
@@ -53,21 +62,10 @@ def test_freebuff_to_rows_none() -> None:
     raw: FreebuffRawPayload = {"session": session_raw, "usage": usage_raw}
     rows = provider.to_rows(raw)
 
-    assert len(rows) == 2
-
-    # 1. Hourly Session Lease Limit
-    lease = rows[0]
-    assert lease.identifier == "Freebuff (Session Lease)"
-    assert lease.pct_used == 0
-    assert lease.is_exhausted is False
-    assert lease.reset_at is None
-
-    # 2. Daily Session Quota Limit
-    quota = rows[1]
-    assert quota.identifier == "Freebuff (Daily Quota)"
-    assert quota.pct_used == 0
-    assert quota.is_exhausted is False
-    assert quota.reset_at is None
+    assert len(rows) == 1
+    assert rows[0].identifier == "Freebuff (Daily Freebucks)"
+    assert rows[0].pct_used == 0
+    assert rows[0].reset_at == datetime(2026, 7, 8, 7, 0, 0, tzinfo=UTC)
 
 
 def test_freebuff_missing_credentials(tmp_path: Path) -> None:

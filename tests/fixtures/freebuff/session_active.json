@@ -37,5 +37,12 @@
       "windowHours": 24,
       "recentCount": 1
     }
+  },
+  "freebucks": {
+    "daily": {
+      "limit": 25,
+      "resetAt": "2026-07-08T07:00:00.000Z",
+      "spent": 15
+    }
   }
 }
