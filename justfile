@@ -1,4 +1,5 @@
 [doc("Default: show available commands")]
+[private]
 default:
     @just --list
 
@@ -13,38 +14,47 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 [doc("Prepare the locked project and test environment explicitly.")]
+[private]
 setup:
     uv sync --frozen --all-groups
 
 [doc("Run the full check suite")]
+[private]
 check: lint typecheck test
 
 [doc("Run the full CI check suite (delegated to ai-review-ci)")]
+[private]
 test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
 
 [doc("Run the commit-tier QC gate (delegated to ai-review-ci)")]
+[private]
 test-commit:
     @ai-review-ci local-check --scope staged
 
 [doc("Run the push-tier QC gate (delegated to ai-review-ci)")]
+[private]
 test-push:
     @ai-review-ci local-check --scope push
 
 [doc("Format and auto-fix")]
+[private]
 fmt:
     uv run ruff format .
     uv run ruff check --fix .
 
 [doc("Lint only")]
+[private]
 lint:
     uv run ruff check .
 
 [doc("Type check")]
+[private]
 typecheck:
     uv run mypy -p usage_limits
 
 [doc("Run explicit broader test acceptance with the prepared environment.")]
+[private]
 test *ARGS:
     uv run --no-sync pytest {{ARGS}}
 
@@ -53,6 +63,7 @@ test-file file case="":
     @ai-test-focus --runner pytest --file {{quote(file)}} {{if case == "" { "" } else { "--case " + quote(case) }}}
 
 [doc("Check formatting and lint for one source file; dependency-wide typing remains in typecheck/CI.")]
+[private]
 check-file $file:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -68,60 +79,75 @@ check-file $file:
     } 2>&1 | tee -a "$log"
 
 [doc("Print usage limits as JSON")]
+[private]
 collect *ARGS:
     uv run usage-limits --json {{ARGS}}
 
 [doc("Print usage limits as a table")]
+[private]
 table *ARGS:
     uv run usage-limits {{ARGS}}
 
 [doc("List the configured providers")]
+[private]
 providers *ARGS:
     uv run usage-limits providers list {{ARGS}}
 
 [doc("Run the Claude usage checker")]
+[private]
 claude *ARGS:
     uv run usage-claude {{ARGS}}
 
 [doc("Run the Codex usage checker")]
+[private]
 codex *ARGS:
     uv run usage-codex {{ARGS}}
 
 [doc("Run the Antigravity usage checker")]
+[private]
 antigravity *ARGS:
     uv run usage-antigravity {{ARGS}}
 
 [doc("Run the OpenRouter usage checker")]
+[private]
 openrouter *ARGS:
     uv run usage-openrouter {{ARGS}}
 
 [doc("Run the Ollama usage checker")]
+[private]
 ollama *ARGS:
     uv run usage-ollama {{ARGS}}
 
 [doc("Get the current version number")]
+[private]
 v:
     @uv version | awk '{print $2}'
 
 [doc("Release current state as a patch (default)")]
+[private]
 release: release-patch
 
 [doc("Release a patch version")]
+[private]
 release-patch: bump-patch publish
     @gh release create v$(uv version | awk '{print $2}') --generate-notes
 
 [doc("Release a minor version")]
+[private]
 release-minor: bump-minor publish
     @gh release create v$(uv version | awk '{print $2}') --generate-notes
 
 [doc("Release a major version")]
+[private]
 release-major: bump-major publish
     @gh release create v$(uv version | awk '{print $2}') --generate-notes
 
 [doc("Default: bump patch, commit, and tag")]
+[private]
 bump: bump-patch
 
 [doc("Bump patch, commit, and tag")]
+[private]
 bump-patch: check
     uv version --bump patch
     git add pyproject.toml
@@ -129,6 +155,7 @@ bump-patch: check
     git tag v$(uv version | awk '{print $2}')
 
 [doc("Bump minor, commit, and tag")]
+[private]
 bump-minor: check
     uv version --bump minor
     git add pyproject.toml
@@ -136,6 +163,7 @@ bump-minor: check
     git tag v$(uv version | awk '{print $2}')
 
 [doc("Bump major, commit, and tag")]
+[private]
 bump-major: check
     uv version --bump major
     git add pyproject.toml
@@ -143,14 +171,17 @@ bump-major: check
     git tag v$(uv version | awk '{print $2}')
 
 [doc("Publish: push current branch and tags to trigger GitHub Action")]
+[private]
 publish:
     git push origin $(git branch --show-current) --tags
 
 [doc("Install default config file (does not overwrite existing)")]
+[private]
 init-config:
     mkdir -p ~/.config/usage-limits
     test -f ~/.config/usage-limits/config.toml || cp .config/usage-limits/config.toml ~/.config/usage-limits/config.toml
 
 [doc("Build the source and wheel distributions")]
+[private]
 build:
     uv build
