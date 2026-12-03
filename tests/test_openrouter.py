@@ -106,9 +106,7 @@ def test_missing_credentials_fails() -> None:
             os.environ["OPENROUTER_API_KEY"] = key
 
 
-@pytest.mark.skipif(
-    "OPENROUTER_API_KEY" not in os.environ, reason="No OpenRouter API key configured"
-)
+@pytest.mark.live
 def test_live_key_metadata() -> None:
     provider = OpenRouterProvider()
     raw = provider.fetch_raw()

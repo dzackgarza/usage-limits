@@ -115,10 +115,6 @@ class OpenCodeSettings(BaseModel):
     zen_probe_model: str = "deepseek-v4.1-flash-free"
 
 
-class OpenRouterSettings(BaseModel):
-    daily_limit: int = 1000
-
-
 class TraeSettings(BaseModel):
     region_origins: dict[str, str] = {
         "CN": "https://grow-normal.trae.ai",
@@ -168,7 +164,6 @@ class Settings(BaseModel):
     ollama: OllamaSettings = OllamaSettings()
     deepseek: DeepseekSettings = DeepseekSettings()
     opencode: OpenCodeSettings = OpenCodeSettings()
-    openrouter: OpenRouterSettings = OpenRouterSettings()
     trae: TraeSettings = TraeSettings()
     freebuff: FreebuffSettings = FreebuffSettings()
     openmath: OpenMathSettings = OpenMathSettings()

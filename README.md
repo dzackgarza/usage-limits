@@ -241,9 +241,8 @@ Set `OPENROUTER_API_KEY` and run `usage-limits --provider openrouter` or
 [GET /api/v1/key](https://openrouter.ai/docs/api_reference/limits#checking-your-limits).
 It reports the service's used, limit and remaining counts for the UTC day, not a
 local trace estimate. The daily ceiling is selected by OpenRouter and the counter
-resets at midnight UTC. The legacy `openrouter.daily_limit` setting does not
-override that service-reported ceiling. Missing credentials or missing quota
-data fail explicitly.
+resets at midnight UTC. Missing credentials or missing quota data fail
+explicitly.
 
 This is the free-model daily policy counter. Exempt accounts/endpoints, BYOK,
 paid traffic and per-minute limits are not described by this counter. The API does
