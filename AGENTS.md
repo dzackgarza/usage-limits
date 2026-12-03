@@ -111,7 +111,20 @@ Note that for token-based OAuth credentials, token expiration (resulting in an e
 - No coverage theater. A passing test suite with zero provider coverage proves nothing about the providers.
   Each provider's test must prove the provider produces correct rows from real-world
   representative input, not just that the framework doesn't crash.
-- Run tests with `just test` or `pytest`.
+- During editing use `just test-file FILE [CASE]` for one small file or exact pytest
+  node suffix. It retains native output and imposes a 60-second process bound.
+  `just setup` prepares locked dependencies explicitly; collection never installs them.
+  Use `just check-file FILE` for selected-file formatting/lint. `just typecheck`
+  performs dependency-wide type analysis, so its imported-module findings belong to
+  the required broad acceptance boundary rather than every local edit.
+- Preserve and read the first failure log before another attempt. Run the regression
+  once red and once after the fix. Do not replace a failing selected case with `-k`,
+  skip markers, repeated retries, a different provider, or a full-suite detour.
+  Captured-response parsing proof and live collection proof establish different
+  guarantees: provider fetch/auth changes require their real selected live boundary
+  after explicit credential/service preparation. A missing prerequisite is a setup
+  failure, never evidence that the provider works. Required complete acceptance
+  remains in `just check`/`test-ci` at the milestone, with valid unchanged evidence reused.
 - No mocks. Test against real data or captured responses, not `unittest.mock`,
   `monkeypatch`, stubs, fakes, or simulated environments. The ai-review-ci semgrep rules
   `py-no-mock-import`, `py-no-magicmock`, and `py-no-monkeypatch` reject the first two.

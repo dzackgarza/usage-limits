@@ -24,6 +24,7 @@ def test_openmath_captured_response_normalizes_usage() -> None:
     ]
 
 
+@pytest.mark.live
 def test_openmath_live_fetch_normalizes_usage() -> None:
     provider = OpenMathProvider()
     raw = provider.fetch_raw()

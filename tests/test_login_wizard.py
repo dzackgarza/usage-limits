@@ -30,20 +30,18 @@ def test_openmath_login_is_available_from_cli() -> None:
 def test_login_wizard_invokes_real_gum_and_routes_correctly() -> None:
     """Test the login wizard by driving the real gum executable via a PTY."""
     env = os.environ.copy()
-    env["BROWSER"] = "true"  # Prevent real browser popups
+    env["BROWSER"] = "true"
+    env["TERM"] = "xterm-256color"
 
     pid, fd = pty.fork()
     if pid == 0:
-        # Child process: run the real CLI
         os.execvpe(
             sys.executable, [sys.executable, "-u", "-m", "usage_limits", "login"], env
         )
 
-    # Parent process: read from the PTY and drive the interaction
     output = b""
     port = None
 
-    # Read output until the process exits or we find the URL
     deadline = time.monotonic() + 20.0
     child_exited = False
     sent_selection = False
@@ -67,13 +65,10 @@ def test_login_wizard_invokes_real_gum_and_routes_correctly() -> None:
                     and "Select a provider to login:" in out_str
                     and "codex" in out_str
                 ):
-                    # Send down arrow then Enter to select the second option (codex).
                     os.write(fd, b"\x1b[B\r")
                     sent_selection = True
 
-                # Look for the dynamically generated localhost URL
                 if "http" in out_str and "redirect_uri=" in out_str and port is None:
-                    # Find the URL in the output
                     for line in out_str.splitlines():
                         if "http" in line and "redirect_uri=" in line:
                             try:
@@ -89,8 +84,6 @@ def test_login_wizard_invokes_real_gum_and_routes_correctly() -> None:
                                 pass
 
                     if port is not None:
-                        # Unblock the server
-                        # Try to use the discovered callback path if possible.
                         try:
                             callback_path = urllib.parse.urlparse(redirect_uri).path
                         except Exception:
@@ -156,5 +149,6 @@ def test_login_wizard_fails_loudly_when_gum_missing(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 1
-    assert "Traceback (most recent call last)" in result.stderr
-    assert "FileNotFoundError" in result.stderr
+    stderr = re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
+    assert "Traceback" in stderr and "most recent call last" in stderr
+    assert "FileNotFoundError" in stderr

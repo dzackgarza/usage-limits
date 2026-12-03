@@ -65,12 +65,16 @@ usage-openmath    = "usage_limits.cli:openmath_main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/.agents", "/.hermes"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/usage_limits"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--tb=short -q"
+addopts = "--tb=short -q --strict-markers"
+markers = ["live: requires a live provider endpoint or a configured account; run explicitly with -m live"]
 
 [tool.mypy]
 mypy_path = "typings"

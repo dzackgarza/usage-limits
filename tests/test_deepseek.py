@@ -111,10 +111,7 @@ def test_to_rows_insufficient_balance_still_returns_row(
     assert rows[0].pct_used == 100.0
 
 
-@pytest.mark.skipif(
-    not os.environ.get("DEEPSEEK_API_KEY"),
-    reason="DEEPSEEK_API_KEY not set",
-)
+@pytest.mark.live
 def test_live_api_with_real_key(provider: DeepseekProvider) -> None:
     """When DEEPSEEK_API_KEY is set, fetch_raw returns real data from the API."""
     raw = provider.fetch_raw()

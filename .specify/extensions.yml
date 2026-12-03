@@ -1,0 +1,42 @@
+installed:
+- frontier-simplify
+settings:
+  auto_execute_hooks: true
+hooks:
+  before_plan:
+  - extension: frontier-simplify
+    command: speckit.frontier-simplify.plan
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.frontier-simplify.plan?
+    description: Apply Frontier Simplify before choosing the implementation design.
+    condition: null
+  after_tasks:
+  - extension: frontier-simplify
+    command: speckit.frontier-simplify.plan
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.frontier-simplify.plan?
+    description: Simplify unnecessary infrastructure and support-first task sequences.
+    condition: null
+  before_implement:
+  - extension: frontier-simplify
+    command: speckit.frontier-simplify.audit
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.frontier-simplify.audit?
+    description: Review delivery and support growth if due; use any current review.
+    condition: null
+  before_converge:
+  - extension: frontier-simplify
+    command: speckit.frontier-simplify.audit
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.frontier-simplify.audit?
+    description: Challenge unsuccessful designs before adding further remediation
+      work.
+    condition: null

@@ -4,8 +4,11 @@ Search order:
   1. ``~/.config/usage-limits/config.toml`` (user config)
   2. All defaults embedded below — the TOML file is optional.
 
-Every value has a built-in default matching the current hardcoded constant,
-so the config file only needs entries that the user actually wants to override.
+The config file only needs entries that the user actually wants to override.
+Provider modules must access ``settings`` inside methods rather than importing
+it at module scope: config imports the package registry, which imports providers.
+Importing ``resolve_path`` at module scope is safe. Modules outside that cycle
+can import ``settings`` directly or call ``get_settings()``.
 """
 
 from __future__ import annotations
@@ -16,10 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
-
-# ---------------------------------------------------------------------------
-# Path resolution helper  (defined first so it's safe to import early)
-# ---------------------------------------------------------------------------
 
 
 def resolve_path(raw: str) -> Path:
@@ -33,11 +32,6 @@ def resolve_path(raw: str) -> Path:
     if p.is_absolute():
         return p
     return Path.home() / p
-
-
-# ---------------------------------------------------------------------------
-# Per-section models
-# ---------------------------------------------------------------------------
 
 
 class CoreSettings(BaseModel):
@@ -56,16 +50,16 @@ class ServerSettings(BaseModel):
 
 
 class AntigravitySettings(BaseModel):
-    """OAuth and API values for the Antigravity/Google Cloud Code provider."""
+    """OAuth and API values for the Antigravity/Google Cloud Code provider.
+
+    Antigravity CLI uses the daily release channel with its own quota pools.
+    Querying production can report available quota while the CLI is rate-limited.
+    """
 
     client_id: str = (
         "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
     )
     client_secret: str = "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"
-    # Antigravity CLI runs on the "daily" release channel, which enforces quota
-    # against daily-cloudcode-pa — a *separate* backend from production
-    # cloudcode-pa with its own pools. Querying production reports quota as fully
-    # available while the CLI is rate-limited, so we must hit the same host.
     cloudcode_base_url: str = "https://daily-cloudcode-pa.googleapis.com"
     oauth_token_endpoint: str = "https://oauth2.googleapis.com/token"
 
@@ -84,6 +78,8 @@ class ChatGPTProSettings(BaseModel):
     """Explicit assumptions for the ChatGPT history meter."""
 
     auth_file: str | None = None
+    base_url: str = "https://chatgpt.com"
+    refresh_deadline_seconds: float = Field(default=10.0, gt=0)
     weekly_limit: int = Field(default=50, gt=0)
 
 
@@ -115,8 +111,8 @@ class DeepseekSettings(BaseModel):
 
 class OpenCodeSettings(BaseModel):
     auth_url: str = "https://opencode.ai/auth"
-    zen_api_base: str = "https://opencode.ai/zen/v1"
-    zen_probe_model: str = "deepseek-v4-flash-free"
+    zen_api_base: str = "https://opencode.ai/inference/openai/v1"
+    zen_probe_model: str = "deepseek-v4.1-flash-free"
 
 
 class OpenRouterSettings(BaseModel):
@@ -157,11 +153,6 @@ class PathsSettings(BaseModel):
     freebuff_credentials: str = "~/.config/manicode/credentials.json"
 
 
-# ---------------------------------------------------------------------------
-# Root model
-# ---------------------------------------------------------------------------
-
-
 class Settings(BaseModel):
     core: CoreSettings = CoreSettings()
     ntfy: NtfySettings = NtfySettings()
@@ -182,10 +173,6 @@ class Settings(BaseModel):
     freebuff: FreebuffSettings = FreebuffSettings()
     openmath: OpenMathSettings = OpenMathSettings()
 
-
-# ---------------------------------------------------------------------------
-# Loading
-# ---------------------------------------------------------------------------
 
 _DEFAULT_CONFIG_PATH = Path("~/.config/usage-limits/config.toml").expanduser()
 
@@ -213,24 +200,6 @@ def load_settings(path: Path | None = None) -> Settings:
     return Settings.model_validate(raw)
 
 
-# ---------------------------------------------------------------------------
-# Lazy module-level singleton
-# ---------------------------------------------------------------------------
-#
-# Providers MUST NOT ``from usage_limits.config import settings`` at module
-# level — that would fail during the import cycle (config -> __init__ ->
-# registry -> providers -> config).  Instead they either:
-#
-#   a) ``import usage_limits.config as _config`` at module level and access
-#      ``_config.settings`` inside methods (safe because the module is in
-#      sys.modules by the time any method runs).
-#   b) ``from usage_limits.config import resolve_path`` at module level
-#      (resolve_path is defined first and never references settings).
-#
-# The ``get_settings()`` function below is the safe entry point for other
-# modules that know they are outside the cycle.
-
-
 _settings: Settings | None = None
 
 
@@ -242,5 +211,4 @@ def get_settings() -> Settings:
     return _settings
 
 
-# For modules outside the import cycle that can safely ``from usage_limits.config import settings``:
 settings = get_settings()

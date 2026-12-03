@@ -49,6 +49,16 @@ class RateLimitDetail(TypedDict, total=False):
     recentCount: int
 
 
+class FreebuffDailyUsage(TypedDict):
+    limit: int
+    resetAt: str
+    spent: int
+
+
+class FreebuffBalance(TypedDict):
+    daily: FreebuffDailyUsage
+
+
 class FreebuffSessionRaw(TypedDict, total=False):
     status: str
     accessTier: str
@@ -57,7 +67,7 @@ class FreebuffSessionRaw(TypedDict, total=False):
     admittedAt: str | None
     expiresAt: str | None
     remainingMs: int | None
-    rateLimit: RateLimitDetail | None
+    freebucks: FreebuffBalance
     rateLimitsByModel: dict[str, RateLimitDetail] | None
 
 
@@ -104,7 +114,6 @@ class FreebuffProvider(ProviderAccount):
         profile = data["default"]
         if "tokenStore" in profile:
             assert profile["tokenStore"] == "keychain"
-            # Bun initializes its native Secret Service connection at startup.
             configure_session_bus()
             token = subprocess.run(
                 [
@@ -132,7 +141,6 @@ class FreebuffProvider(ProviderAccount):
     def fetch_raw(self) -> FreebuffRawPayload:
         creds = self.get_credentials()
 
-        # 1. Fetch overall usage and credit breakdown
         usage_resp = requests.post(
             settings.freebuff.usage_url,
             headers={
@@ -145,12 +153,12 @@ class FreebuffProvider(ProviderAccount):
         )
         usage_resp.raise_for_status()
 
-        # 2. Fetch session and rate limit details
         session_resp = requests.get(
             settings.freebuff.api_url,
             headers={
                 "Authorization": f"Bearer {creds['authToken']}",
                 "Accept": "application/json",
+                "x-freebuff-include-unused-rate-limits": "1",
             },
             timeout=30,
         )
@@ -169,54 +177,28 @@ class FreebuffProvider(ProviderAccount):
         session = raw["session"]
         status = session.get("status", "none")
 
-        # 1. Hourly Session Lease Limit
         if status == "active":
-            remaining = session.get("remainingMs")
-            remaining_val = remaining if remaining is not None else 3600000
-            # Active session lease is 1 hour (3,600,000 ms)
-            pct_used = 100 - round((remaining_val / 3600000) * 100)
-            expires_at = _parse_dt(session.get("expiresAt"))
+            remaining = session["remainingMs"]
+            expires_at = session["expiresAt"]
+            assert remaining is not None
+            assert expires_at is not None
+            pct_used = 100 - round((remaining / 3600000) * 100)
             rows.append(
                 UsageRow(
                     identifier="Freebuff (Session Lease)",
                     pct_used=pct_used,
-                    reset_at=expires_at,
-                )
-            )
-        else:
-            # Idle/no active session: 0% usage, 100% available
-            rows.append(
-                UsageRow(
-                    identifier="Freebuff (Session Lease)",
-                    pct_used=0,
-                    reset_at=None,
+                    reset_at=_parse_dt(expires_at),
                 )
             )
 
-        # 2. Daily Session Quota Limit (Limit is 5 sessions)
-        if status == "active":
-            rate_limit = session.get("rateLimit")
-            if rate_limit:
-                recent_count = rate_limit.get("recentCount", 0)
-                limit = rate_limit.get("limit", 5)
-                pct_used = round((recent_count / limit) * 100)
-                reset_at = _parse_dt(rate_limit.get("resetAt"))
-                rows.append(
-                    UsageRow(
-                        identifier="Freebuff (Daily Quota)",
-                        pct_used=pct_used,
-                        reset_at=reset_at,
-                    )
-                )
-        else:
-            # Default to 0% used when idle
-            rows.append(
-                UsageRow(
-                    identifier="Freebuff (Daily Quota)",
-                    pct_used=0,
-                    reset_at=None,
-                )
+        daily = session["freebucks"]["daily"]
+        rows.append(
+            UsageRow(
+                identifier="Freebuff (Daily Freebucks)",
+                pct_used=round((daily["spent"] / daily["limit"]) * 100),
+                reset_at=_parse_dt(daily["resetAt"]),
             )
+        )
 
         return rows
 

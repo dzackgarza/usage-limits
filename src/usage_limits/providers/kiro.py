@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from typing import NotRequired, TypedDict, cast
 
@@ -13,22 +14,19 @@ from usage_limits.base import ProviderAccount
 from usage_limits.config import resolve_path
 from usage_limits.table import UsageRow
 
-# Default refresh endpoint — override via config
-_KIRO_REFRESH_ENDPOINT = "https://prod.us-east-1.auth.desktop.kiro.dev/refreshToken"
-
 
 class KiroCredentials(TypedDict):
     access_token: str
     refresh_token: str
-    provider: str
-    profile_arn: str | None
+    profile_arn: str
 
 
 class KiroStoredToken(TypedDict):
     access_token: str
     refresh_token: str
-    provider: str
     expires_at: str
+    provider: NotRequired[str]
+    region: NotRequired[str]
     profile_arn: NotRequired[str | None]
 
 
@@ -41,7 +39,7 @@ class KiroRefreshResponse(TypedDict):
 
 class KiroProfile(TypedDict):
     arn: str
-    profile_name: str
+    profileName: NotRequired[str]
 
 
 class KiroUsageBreakdown(TypedDict):
@@ -95,11 +93,14 @@ class KiroProvider(ProviderAccount):
 
     def _read_db(self) -> KiroStoredToken:
         """Read raw token data from the kiro-cli SQLite database."""
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute("SELECT value FROM auth_kv WHERE key = 'kirocli:social:token'")
-        row = cursor.fetchone()
-        conn.close()
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT value FROM auth_kv WHERE key = 'kirocli:social:token'"
+            )
+            row = cursor.fetchone()
 
         if row is None:
             raise FileNotFoundError(f"No credentials found in {self.db_path}")
@@ -108,13 +109,14 @@ class KiroProvider(ProviderAccount):
 
     def _get_profile_arn(self) -> str:
         """Get profileArn from the state table in the kiro-cli database."""
-        conn = sqlite3.connect(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT value FROM state WHERE key = 'api.codewhisperer.profile'"
-        )
-        row = cursor.fetchone()
-        conn.close()
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT value FROM state WHERE key = 'api.codewhisperer.profile'"
+            )
+            row = cursor.fetchone()
 
         if row is None:
             raise FileNotFoundError("No profile found in kiro-cli state table")
@@ -140,25 +142,38 @@ class KiroProvider(ProviderAccount):
         stored: KiroStoredToken,
         refreshed: KiroRefreshResponse,
     ) -> None:
-        stored["access_token"] = refreshed["accessToken"]
-        stored["refresh_token"] = refreshed["refreshToken"]
+        updated = stored.copy()
+        updated["access_token"] = refreshed["accessToken"]
+        updated["refresh_token"] = refreshed["refreshToken"]
         expires_at = datetime.now(tz=UTC) + timedelta(seconds=refreshed["expiresIn"])
-        stored["expires_at"] = expires_at.isoformat().replace("+00:00", "Z")
+        updated["expires_at"] = expires_at.isoformat().replace("+00:00", "Z")
 
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute(
-                "UPDATE auth_kv SET value = ? WHERE key = 'kirocli:social:token'",
-                [json.dumps(stored)],
-            )
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=rw", uri=True)
+        ) as conn:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT value FROM auth_kv WHERE key = 'kirocli:social:token'"
+                ).fetchone()
+                if row is None:
+                    raise FileNotFoundError(f"No credentials found in {self.db_path}")
+                current = cast(KiroStoredToken, json.loads(row[0]))
+                if current != stored:
+                    raise RuntimeError("Kiro credentials changed during refresh")
+                cursor = conn.execute(
+                    "UPDATE auth_kv SET value = ? WHERE key = 'kirocli:social:token'",
+                    [json.dumps(updated)],
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError("Expected exactly one Kiro credential record")
 
     def get_credentials(self) -> KiroCredentials:
         data = self._read_db()
 
         access_token = data["access_token"]
         refresh_token = data["refresh_token"]
-        provider = data["provider"]
 
-        # Check if token is expired
         expires_at = datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00"))
         now = datetime.now(tz=UTC)
         if now >= expires_at:
@@ -167,7 +182,6 @@ class KiroProvider(ProviderAccount):
             access_token = new_token_data["accessToken"]
             refresh_token = new_token_data["refreshToken"]
 
-        # profileArn is None in the token JSON, read from state table
         profile_arn = self._get_profile_arn()
 
         return cast(
@@ -175,7 +189,6 @@ class KiroProvider(ProviderAccount):
             {
                 "access_token": access_token,
                 "refresh_token": refresh_token,
-                "provider": provider,
                 "profile_arn": profile_arn,
             },
         )
@@ -207,7 +220,6 @@ class KiroProvider(ProviderAccount):
             if breakdown["resourceType"] != "CREDIT":
                 continue
 
-            # Main credits
             total = breakdown["usageLimit"]
             used = breakdown["currentUsage"]
             pct_used = round((used / total * 100) if total > 0 else 0.0)
@@ -221,7 +233,6 @@ class KiroProvider(ProviderAccount):
                 )
             )
 
-            # Bonus/free trial
             free_trial = breakdown["freeTrialInfo"]
             if free_trial and free_trial["freeTrialStatus"] != "EXPIRED":
                 bonus_total = free_trial["usageLimit"]

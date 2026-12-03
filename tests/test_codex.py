@@ -20,20 +20,26 @@ from usage_limits.providers.codex import CodexProvider, WhamUsageResponse
 from usage_limits.registry import collect_all
 
 
+@pytest.mark.live
 def test_codex_live_collection_returns_usage_rows_for_configured_accounts() -> None:
-    """Live Codex accounts resolve and produce rows or honest reauth errors."""
+    """Match configured accounts exactly and prove at least one usable collection."""
+    expected = (
+        set(CredentialStore().list_accounts("codex")) - CodexProvider.inactive_accounts
+    )
+    assert expected, "Configure at least one active Codex account for live acceptance"
     collection = collect_all(providers=["codex"])
     snapshots = {snapshot.account: snapshot for snapshot in collection.providers}
 
-    assert set(snapshots) == {"dzackgarza@gmail.com"}
+    assert len(collection.providers) == len(expected)
+    assert set(snapshots) == expected
+    assert any(snapshot.status == "ok" for snapshot in snapshots.values())
     for _account, snapshot in snapshots.items():
         if snapshot.status == "ok":
             assert snapshot.errors == []
             identifiers = {row.identifier for row in snapshot.rows}
             assert any(i in identifiers for i in ["Codex (5h)", "Codex (7d)"])
         else:
-            # An invalidated refresh token must surface as an honest error,
-            # not fabricated zero-usage rows.
+            assert snapshot.rows == []
             assert len(snapshot.errors) >= 1
             assert snapshot.errors[0].type == "oauthreauthrequirederror"
 
@@ -336,7 +342,6 @@ def test_codex_store_refresh_persists_rotated_token(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """CredentialStore account refreshes on 401 and saves rotated refresh token."""
-    # Direct CredentialStore to a temp directory
     monkeypatch.setattr(
         CredentialStore,
         "__init__",
@@ -355,13 +360,11 @@ def test_codex_store_refresh_persists_rotated_token(
     provider = CodexProvider(account_id="test@example.com")
 
     with responses.RequestsMock() as rsps:
-        # First request fails with 401
         rsps.add(
             responses.GET,
             settings.codex.api_url,
             status=401,
         )
-        # OAuth refresh returns rotated tokens
         rsps.add(
             responses.POST,
             "https://auth.openai.com/oauth/token",
@@ -372,7 +375,6 @@ def test_codex_store_refresh_persists_rotated_token(
             },
             status=200,
         )
-        # Second request succeeds
         rsps.add(
             responses.GET,
             settings.codex.api_url,
@@ -388,7 +390,6 @@ def test_codex_store_refresh_persists_rotated_token(
         raw = provider.fetch_raw()
         assert raw["rate_limit"]["primary_window"]["used_percent"] == 20.0
 
-        # Assert rotated refresh token is saved to the store
         saved = store.get("codex", "test@example.com")
         assert saved["access_token"] == "new_access"
         assert saved["refresh_token"] == "new_refresh"
