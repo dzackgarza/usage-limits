@@ -168,9 +168,6 @@ class OpenCodeZenProvider(ProviderAccount):
     name = "OpenCode Zen"
     state_dir = "opencode_zen"
 
-    API_BASE = "https://opencode.ai/inference/openai/v1"
-    PROBE_MODEL = "deepseek-v4.1-flash-free"
-
     def __init__(self) -> None:
         super().__init__()
 
@@ -178,11 +175,13 @@ class OpenCodeZenProvider(ProviderAccount):
         return "OpenCode Zen"
 
     def fetch_raw(self) -> OpenCodeZenRaw:
+        from usage_limits.config import settings as _cfg
+
         resp = requests.post(
-            f"{self.API_BASE}/chat/completions",
+            f"{_cfg.opencode.zen_api_base}/chat/completions",
             headers={"Content-Type": "application/json"},
             json={
-                "model": self.PROBE_MODEL,
+                "model": _cfg.opencode.zen_probe_model,
                 "messages": [{"role": "user", "content": "hi"}],
                 "max_tokens": 1,
             },

@@ -219,7 +219,10 @@ A successful response means the service is available.
 
 - **Setup**: Nothing required — no auth, no local files.
 
-- **Note**: Shows 0% used when available, errors propagate if the endpoint is down.
+- **Note**: Shows 0% used when available, 100% on HTTP 429; other errors propagate.
+  The free probe model and API base are configurable under `[opencode]` as
+  `zen_probe_model` and `zen_api_base`. Check the current [model catalog](https://opencode.ai/zen/v1/models)
+  before replacing a retired free model.
 
 ### OpenMath
 
@@ -250,6 +253,14 @@ Reads session tokens from the Trae global storage file, then exchanges them for 
 
 - **File**: `~/.config/Trae/User/globalStorage/storage.json` (Linux) or equivalent per-platform path.
 
+## Configuration
+
+The optional `~/.config/usage-limits/config.toml` contains only overrides to the
+built-in defaults. `just init-config` creates an empty configuration without
+replacing an existing one. The [settings models](src/usage_limits/config.py)
+are the authoritative reference for sections, keys and default values.
+Relative credential paths resolve against the home directory.
+
 ## Caching
 
 All providers have a per-provider TTL on cached fetch results. The default is
@@ -274,7 +285,9 @@ usage-window refresh times.
 
 ## Development
 
-- `just check`: Run lint, typecheck, and tests.
+- `just check`: Run lint, typecheck, and all tests (requires a configured live-provider environment).
+- `just test-hosted`: Run credential-independent acceptance in a temporary home without inherited credential environment variables. Install Bun and gum for the actual native credential lookup and terminal login boundary. GitHub Check and Publish share this acceptance action and build the package.
+- `just test-live`: Run tests requiring live endpoints or actual provider accounts. Configure providers using the setup instructions above. Missing credentials, rejected requests and unavailable endpoints fail acceptance. To verify one configured provider, run `just test-live tests/test_codex.py`; a subset is not full live acceptance. Do not copy personal credentials to hosted CI.
 
 - `just bump`: Increment the patch version and tag it.
 

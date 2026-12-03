@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from typing import TypedDict, cast
 
@@ -67,9 +68,7 @@ class CursorProvider(ProviderAccount):
         super().__init__()
         from usage_limits.config import settings as _cfg
 
-        self.state_db = (
-            _cfg.paths.cursor_state_db
-        )  # stored as str, resolved by resolve_path
+        self.state_db = _cfg.paths.cursor_state_db
         self.state_db_abs = resolve_path(self.state_db)
         self.usage_url: str = _cfg.cursor.api_url
 
@@ -77,21 +76,20 @@ class CursorProvider(ProviderAccount):
         return "Cursor"
 
     def get_access_token(self) -> str:
-        conn = sqlite3.connect(self.state_db_abs)
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'"
-        )
-        row = cursor.fetchone()
-        conn.close()
+        with closing(
+            sqlite3.connect(self.state_db_abs.as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'"
+            )
+            row = cursor.fetchone()
         token: str = row[0]
         return token
 
     def fetch_raw(self) -> CursorUsageResponse:
         access_token = self.get_access_token()
 
-        # Build WorkosCursorSessionToken cookie
-        # accessToken is a JWT, extract sub to get user_id
         jwt_payload = access_token.split(".")[1]
         jwt_payload += "=" * (4 - len(jwt_payload) % 4)
         decoded = json.loads(base64.b64decode(jwt_payload))
@@ -119,8 +117,6 @@ class CursorProvider(ProviderAccount):
 
         plan = usage["plan"]
 
-        # Cursor API contract: limit=0 implies exhausted/no quota.
-        # Ensure we have required keys, or fail loudly.
         if "used" not in plan or "limit" not in plan:
             raise KeyError(
                 "Unexpected Cursor API response: 'used' or 'limit' missing in plan data."
@@ -150,7 +146,6 @@ class CursorProvider(ProviderAccount):
             )
         )
 
-        # On-demand usage (only when limit > 0)
         on_demand = usage["onDemand"]
         on_demand_limit = on_demand["limit"]
         on_demand_used = on_demand["used"]

@@ -12,19 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
+      - name: Hosted acceptance
+        uses: ./.github/actions/hosted-acceptance
 
-      - name: Set up Python
-        run: uv python install
-
-      - name: Install dependencies
-        run: uv sync --all-groups
-
-      - name: Run checks
-        run: |
-          uv run ruff check .
-          uv run mypy -p usage_limits
-          uv run pytest
+      - name: Verify release build
+        run: uv build

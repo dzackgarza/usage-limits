@@ -1,29 +1,29 @@
 """Caching behavior proofs for UsageProvider.
 
-These tests verify that the caching layer actually persists data and
-serves it on fallback — claims the existing tests don't prove because
-``_write_cache`` is gated on ``cache_ttl_seconds > 0`` and never
-executes for any provider.
+These tests verify persistence, freshness, account isolation, and that
+failed fetches cannot serve stale successful data.
 
-All caching tests use fixture data (captured real API responses) or
-AntigravityProvider (always succeeds, no rate limits).  No test depends
-on a specific API returning success or failure at runtime.
+Credential-independent cache tests use captured response structures and
+isolated disk state. Live Antigravity fetch proofs are separately marked.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 import requests
 
 from usage_limits.base import ProviderAccount
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.providers.claude import ClaudeProvider
-from usage_limits.registry import collect_provider
 from usage_limits.table import UsageRow
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -50,24 +50,18 @@ class AccountScopedCacheProvider(ProviderAccount):
         return None
 
 
-# ---------------------------------------------------------------------------
-# Core cache behaviour
-# ---------------------------------------------------------------------------
-
-
-def test_cache_file_is_created_after_successful_fetch() -> None:
+@pytest.mark.live
+def test_cache_file_is_created_after_successful_fetch(tmp_path: Path) -> None:
     """After a successful ``collect_snapshot`` a cache file must exist.
 
-    Current code only writes the cache when ``cache_ttl_seconds > 0``,
-    so this assertion fails — no cache file is ever created for any
-    provider.  The fix: always write the cache after a successful fetch.
+    This must hold even for a provider with zero TTL.
     """
     accounts = AntigravityAccount.resolve_accounts()
     assert len(accounts) >= 1
     provider = accounts[0]
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
 
-    # Remove any stale cache from prior runs
     cache_path.unlink(missing_ok=True)
 
     snap = provider.collect_snapshot()
@@ -76,10 +70,11 @@ def test_cache_file_is_created_after_successful_fetch() -> None:
     assert cache_path.exists(), f"Cache file missing at {cache_path}"
 
 
-def test_account_providers_do_not_share_fetch_cache_files() -> None:
+def test_account_providers_do_not_share_fetch_cache_files(tmp_path: Path) -> None:
     """Separate accounts must not overwrite or corrupt each other's fetch cache."""
     first = AccountScopedCacheProvider(account_id="first@example.com")
     second = AccountScopedCacheProvider(account_id="second@example.com")
+    first._state_path = second._state_path = tmp_path
 
     first_cache = first._get_cache_path()
     second_cache = second._get_cache_path()
@@ -101,23 +96,31 @@ def test_account_providers_do_not_share_fetch_cache_files() -> None:
     assert second_raw == {"account": "second@example.com"}
 
 
-def test_ttl_zero_re_fetches_each_time() -> None:
+@pytest.mark.live
+def test_ttl_zero_re_fetches_each_time(tmp_path: Path) -> None:
     """Providers with ``cache_ttl_seconds == 0`` must re-fetch on every call.
 
     Even though the cache is always written, TTL=0 means every call
     considers it stale and performs a live fetch.  Consecutive calls
     must produce different ``last_updated`` timestamps.
     """
-    first = collect_provider("antigravity")
+    accounts = AntigravityAccount.resolve_accounts()
+    assert accounts
+    provider = accounts[0]
+    provider._state_path = tmp_path
+    assert provider.cache_ttl_seconds == 0
+    first = provider.collect_snapshot()
     time.sleep(0.1)
-    second = collect_provider("antigravity")
+    second = provider.collect_snapshot()
+    assert first.status == second.status == "ok"
 
     assert first.metadata["last_updated"] != second.metadata["last_updated"]
 
 
-def test_read_cache_returns_fresh_data() -> None:
+def test_read_cache_returns_fresh_data(tmp_path: Path) -> None:
     """``_read_cache`` returns data when it exists and is within TTL."""
     provider = ClaudeProvider()
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
     cache_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -131,12 +134,13 @@ def test_read_cache_returns_fresh_data() -> None:
     assert result is not None, "Expected fresh cache hit, got None"
     raw, ts = result
     assert ts == cached_dt
-    assert raw["five_hour"]["utilization"] == 5.0
+    assert raw == fixture
 
 
-def test_read_cache_returns_none_on_truncated_file() -> None:
+def test_read_cache_returns_none_on_truncated_file(tmp_path: Path) -> None:
     """A zero-byte/corrupt cache file is a miss, not a JSONDecodeError."""
     provider = ClaudeProvider()
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text("")
@@ -145,9 +149,10 @@ def test_read_cache_returns_none_on_truncated_file() -> None:
     assert provider._read_cache(ignore_ttl=True) is None
 
 
-def test_read_cache_returns_none_on_stale() -> None:
+def test_read_cache_returns_none_on_stale(tmp_path: Path) -> None:
     """``_read_cache`` returns None when data exists but is outside TTL."""
     provider = ClaudeProvider()
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
     cache_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -161,9 +166,10 @@ def test_read_cache_returns_none_on_stale() -> None:
     assert result is None, "Expected stale cache to return None"
 
 
-def test_read_cache_ignore_ttl_returns_stale() -> None:
+def test_read_cache_ignore_ttl_returns_stale(tmp_path: Path) -> None:
     """``_read_cache(ignore_ttl=True)`` returns data even when outside TTL."""
     provider = ClaudeProvider()
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
     cache_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -181,42 +187,47 @@ def test_read_cache_ignore_ttl_returns_stale() -> None:
     assert ts == cached_dt
 
 
-def test_fresh_cache_hit_within_ttl() -> None:
-    """A cache entry younger than TTL must be served via ``collect_provider``.
+def test_fresh_cache_hit_within_ttl(tmp_path: Path) -> None:
+    """The real CLI consumes a fresh cache without attempting a credentialed fetch.
 
-    Seed a cache file with fixture data that is 60s old (well within
-    the 300s TTL of ClaudeProvider).  The provider must return the
-    cached rows without ever calling ``fetch_raw`` — proven by the
-    ``last_updated`` matching the seeded timestamp.
+    The captured usage windows are combined with the no-grant reset-inventory
+    shape independently verified by test_claude_saved_resets_no_grant.
     """
-    provider = ClaudeProvider()
-    cache_path = provider._get_cache_path()
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-
+    cache_path = tmp_path / ".local/state/claude_usage/default/_fetch_cache.json"
+    cache_path.parent.mkdir(parents=True)
     fixture = json.loads(FIXTURES.joinpath("claude_response.json").read_text())
+    fixture["cedar_ember"] = {
+        "eligible": False,
+        "ineligible_reason": "no_grant",
+        "grants": [],
+    }
     cached_dt = datetime.now(UTC) - timedelta(seconds=60)
     cache_path.write_text(
         json.dumps({"raw": fixture, "last_updated": cached_dt.isoformat()})
     )
+    result = subprocess.run(
+        [sys.executable, "-m", "usage_limits", "--provider", "claude", "--json"],
+        env={**os.environ, "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    (snap,) = json.loads(result.stdout)["providers"]
+    assert snap["status"] == "ok"
+    assert snap["errors"] == []
+    assert snap["metadata"]["last_updated"] == cached_dt.isoformat()
+    assert [(row["identifier"], row["pct_used"]) for row in snap["rows"]] == [
+        ("Claude (weekly)", 100),
+        ("Claude (Fable)", 77),
+        ("Claude (API Spend $250)", 100),
+    ]
+    assert snap["saved_resets"]["available_count"] == 0
 
-    snap = collect_provider("claude")
-    assert snap.status == "ok", f"Cache hit failed: {snap.errors}"
-    assert snap.metadata["last_updated"] == cached_dt.isoformat()
-    assert len(snap.rows) == 2
-    assert snap.rows[0].identifier == "Claude (5h)"
-    assert snap.rows[0].pct_used == 5.0
 
-
-# ---------------------------------------------------------------------------
-# Failure caching: persist fetch failures as error-only cache entries.
-# Error entries are never served from cache — they always trigger a
-# live fetch, and on failure the exception propagates to the caller.
-# ---------------------------------------------------------------------------
-
-
-def test_write_cache_error_persists_error_type() -> None:
+def test_write_cache_error_persists_error_type(tmp_path: Path) -> None:
     """``_write_cache_error`` must write a cache entry with error metadata."""
     provider = ClaudeProvider()
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
     cache_path.unlink(missing_ok=True)
 
@@ -229,7 +240,7 @@ def test_write_cache_error_persists_error_type() -> None:
     assert data["error_message"] == "test fetch failure"
 
 
-def test_write_cache_error_wipes_raw_data() -> None:
+def test_write_cache_error_wipes_raw_data(tmp_path: Path) -> None:
     """``_write_cache_error`` must overwrite existing raw data with null.
 
     A prior successful fetch left raw data in the cache.  An error write
@@ -237,6 +248,7 @@ def test_write_cache_error_wipes_raw_data() -> None:
     to accidentally serve.
     """
     provider = ClaudeProvider()
+    provider._state_path = tmp_path
     cache_path = provider._get_cache_path()
     cache_path.parent.mkdir(parents=True, exist_ok=True)
 

@@ -8,33 +8,56 @@ ide_user_ent_usage endpoint to get per-plan quota data.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
-import requests
 
 from usage_limits.providers.trae import TraeProvider
 
 
+@pytest.mark.live
 def test_trae_live_api() -> None:
     """Trae fetch_raw + to_rows against live API must produce valid rows."""
     provider = TraeProvider()
-    try:
-        raw = provider.fetch_raw()
-    except requests.HTTPError as error:
-        if error.response is not None and error.response.status_code == 401:
-            pytest.skip("Trae credential rejected (401); sign in again in the Trae IDE")
-        raise
+    raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
-    # Must have at least one entitlement pack
     assert len(raw["user_entitlement_pack_list"]) >= 1
 
-    # Must produce rows for the highest-tier pack
-    # Free plans with 0 limits produce 0 rows - this is valid
     assert len(rows) >= 0
 
-    # Each row should have identifier, pct_used, is_exhausted, reset_at
     for row in rows:
         assert row.identifier is not None
         assert row.pct_used >= 0
         assert isinstance(row.is_exhausted, bool)
         assert row.reset_at is not None, f"reset_at is None for {row.identifier}"
+
+
+def test_trae_routes_current_storage_to_account_region() -> None:
+    """Redacted current Singapore auth record, encrypted with the real format."""
+    provider = TraeProvider()
+    provider.state_db = Path(__file__).parent / "fixtures/trae-storage-sg.json"
+    assert provider.get_access_token() == "fixture"
+    assert provider.get_api_origin() == "https://growsg-normal.trae.ai"
+
+
+def test_trae_routes_legacy_storage_to_account_region() -> None:
+    provider = TraeProvider()
+    provider.state_db = Path(__file__).parent / "fixtures/trae-storage-legacy.json"
+    assert provider.get_api_origin() == "https://growva-normal.trae.ai"
+
+
+def test_trae_rejects_unknown_host_before_network_request() -> None:
+    provider = TraeProvider()
+    provider.state_db = Path(__file__).parent / "fixtures/trae-storage-unknown.json"
+    with pytest.raises(ValueError):
+        provider.fetch_raw()
+
+
+def test_trae_rejects_nonstring_token_before_network_request() -> None:
+    provider = TraeProvider()
+    provider.state_db = (
+        Path(__file__).parent / "fixtures/trae-storage-invalid-token.json"
+    )
+    with pytest.raises(TypeError):
+        provider.fetch_raw()
