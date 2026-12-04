@@ -24,7 +24,6 @@ from usage_limits.base import ProviderAccount
 from usage_limits.contracts import SavedResets
 from usage_limits.table import UsageRow
 
-# Saved reset credits are redeemed from this page; URL taken from the Codex CLI binary.
 CODEX_USAGE_URL = "https://chatgpt.com/settings/usage"
 
 
@@ -122,13 +121,14 @@ class CodexProvider(ProviderAccount):
 
     def _make_flow(self) -> LocalhostBrowserFlow:
         from usage_limits.auth.oauth import LocalhostBrowserFlow
+        from usage_limits.config import settings
 
         return LocalhostBrowserFlow(
             client_id="app_EMoamEEZ73f0CkXaXp7hrann",
             client_secret=None,
             scopes=[],
             auth_url="https://auth.openai.com/oauth/authorize",
-            token_url="https://auth.openai.com/oauth/token",
+            token_url=settings.codex.oauth_token_endpoint,
         )
 
     def _save_store_credentials(

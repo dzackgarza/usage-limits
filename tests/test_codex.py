@@ -7,15 +7,18 @@ rotated OAuth refresh tokens during 401 token refresh.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+import urllib.parse
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-import responses
 
 from usage_limits.auth.store import CredentialStore, StoredCredential
-from usage_limits.config import settings
+from tests.http_replay import Exchange, replay
+from usage_limits.auth.oauth import OAuthReauthRequiredError
 from usage_limits.providers.codex import CodexProvider, WhamUsageResponse
 from usage_limits.registry import collect_all
 
@@ -338,97 +341,108 @@ def test_codex_should_not_anchor_zero_spark_non_5h_bucket() -> None:
     assert provider.should_anchor(rows) is False
 
 
-def test_codex_store_refresh_persists_rotated_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """CredentialStore account refreshes on 401 and saves rotated refresh token."""
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
+def _run_isolated(home: Path, function: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"from tests.test_codex import {function}; {function}()",
+        ],
+        env={"HOME": str(home), "PATH": os.environ["PATH"]},
+        check=True,
+        timeout=20,
     )
 
-    store = CredentialStore()
-    initial_cred: StoredCredential = {
+
+def _configure_replay(home: Path, origin: str) -> None:
+    config = home / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        f'[codex]\napi_url = "{origin}/usage"\noauth_token_endpoint = "{origin}/token"\n'
+    )
+
+
+def _initial_credential() -> StoredCredential:
+    return {
         "access_token": "old_access",
         "refresh_token": "old_refresh",
         "expires_at": None,
         "email": "test@example.com",
     }
-    store.save("codex", "test@example.com", initial_cred)
 
-    provider = CodexProvider(account_id="test@example.com")
 
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.GET,
-            settings.codex.api_url,
-            status=401,
-        )
-        rsps.add(
-            responses.POST,
-            "https://auth.openai.com/oauth/token",
-            json={
+def _refresh_rotates_credentials() -> None:
+    store = CredentialStore()
+    store.save("codex", "test@example.com", _initial_credential())
+    raw = CodexProvider(account_id="test@example.com").fetch_raw()
+    assert raw["rate_limit"]["primary_window"]["used_percent"] == 20.0
+    saved = store.get("codex", "test@example.com")
+    assert saved["access_token"] == "new_access"
+    assert saved["refresh_token"] == "new_refresh"
+
+
+def test_codex_store_refresh_persists_rotated_token(tmp_path: Path) -> None:
+    with replay(
+        Exchange("GET", "/usage", 401, {}),
+        Exchange(
+            "POST",
+            "/token",
+            200,
+            {
                 "access_token": "new_access",
                 "refresh_token": "new_refresh",
                 "expires_in": 3600,
             },
-            status=200,
-        )
-        rsps.add(
-            responses.GET,
-            settings.codex.api_url,
-            json={
+        ),
+        Exchange(
+            "GET",
+            "/usage",
+            200,
+            {
                 "rate_limit": {
                     "primary_window": {"used_percent": 20.0, "reset_at": None},
                     "secondary_window": None,
                 }
             },
-            status=200,
-        )
+        ),
+    ) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        _run_isolated(tmp_path, "_refresh_rotates_credentials")
+        assert received[0].authorization == "Bearer old_access"
+        assert received[2].authorization == "Bearer new_access"
+        body = urllib.parse.parse_qs(received[1].body.decode())
+        assert body["grant_type"] == ["refresh_token"]
+        assert body["refresh_token"] == ["old_refresh"]
 
-        raw = provider.fetch_raw()
-        assert raw["rate_limit"]["primary_window"]["used_percent"] == 20.0
 
-        saved = store.get("codex", "test@example.com")
-        assert saved["access_token"] == "new_access"
-        assert saved["refresh_token"] == "new_refresh"
+def _refresh_marks_reauth() -> None:
+    store = CredentialStore()
+    store.save("codex", "test@example.com", _initial_credential())
+    provider = CodexProvider(account_id="test@example.com")
+    with pytest.raises(OAuthReauthRequiredError) as error:
+        provider.fetch_raw()
+    assert error.value.status_code == 401
+    assert error.value.error_code == "refresh_token_invalidated"
+    saved = store.get("codex", "test@example.com")
+    assert saved["access_token"] == "old_access"
+    assert saved["refresh_token"] == "old_refresh"
+    assert saved["requires_reauth"] is True
+    assert saved["reauth_error_code"] == "refresh_token_invalidated"
+    assert saved["reauth_status_code"] == 401
+    with pytest.raises(OAuthReauthRequiredError):
+        provider.fetch_raw()
 
 
 def test_codex_store_refresh_marks_invalidated_token_reauth_required(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    """Invalidated refresh tokens become owned reauth-required credential state."""
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
-
-    store = CredentialStore()
-    store.save(
-        "codex",
-        "test@example.com",
-        {
-            "access_token": "old_access",
-            "refresh_token": "old_refresh",
-            "expires_at": None,
-            "email": "test@example.com",
-        },
-    )
-
-    provider = CodexProvider(account_id="test@example.com")
-
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.GET,
-            settings.codex.api_url,
-            status=401,
-        )
-        rsps.add(
-            responses.POST,
-            "https://auth.openai.com/oauth/token",
-            json={
+    with replay(
+        Exchange("GET", "/usage", 401, {}),
+        Exchange(
+            "POST",
+            "/token",
+            401,
+            {
                 "error": {
                     "message": "Your session has ended. Please log in again.",
                     "type": "invalid_request_error",
@@ -436,65 +450,15 @@ def test_codex_store_refresh_marks_invalidated_token_reauth_required(
                     "code": "refresh_token_invalidated",
                 }
             },
-            status=401,
-        )
-
-        with pytest.raises(RuntimeError):
-            provider.fetch_raw()
-
-    saved = store.get("codex", "test@example.com")
-    assert saved["access_token"] == "old_access"
-    assert saved["refresh_token"] == "old_refresh"
-    assert saved["requires_reauth"] is True
-    assert saved["reauth_error_code"] == "refresh_token_invalidated"
-    assert saved["reauth_status_code"] == 401
+        ),
+    ) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        _run_isolated(tmp_path, "_refresh_marks_reauth")
+        assert len(received) == 2
 
 
-def test_codex_reauth_required_store_account_fails_before_network(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A known reauth-required account must not keep probing Codex with stale tokens."""
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
-
-    store = CredentialStore()
-    store.save(
-        "codex",
-        "test@example.com",
-        {
-            "access_token": "old_access",
-            "refresh_token": "old_refresh",
-            "expires_at": None,
-            "email": "test@example.com",
-            "requires_reauth": True,
-            "reauth_error_code": "refresh_token_invalidated",
-            "reauth_status_code": 401,
-            "reauth_at": "2026-06-29T06:00:00+00:00",
-        },
-    )
-
-    provider = CodexProvider(account_id="test@example.com")
-
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
-        with pytest.raises(RuntimeError):
-            provider.fetch_raw()
-
-        assert len(rsps.calls) == 0
-
-
-def test_codex_resolve_accounts_prefers_recent_login(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _test_codex_resolve_accounts_prefers_recent_login() -> None:
     """Recent store credentials are selected before older store entries."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
 
     store = CredentialStore()
     now = time.time()
@@ -533,16 +497,10 @@ def test_codex_resolve_accounts_prefers_recent_login(
     ]
 
 
-def test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_accounts(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_accounts() -> (
+    None
+):
     """Reauth markers remain visible without becoming the default account."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
 
     store = CredentialStore()
     now = time.time()
@@ -584,17 +542,21 @@ def test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_acco
     ]
 
 
-def test_codex_resolve_accounts_returns_empty_without_store(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _test_codex_resolve_accounts_returns_empty_without_store() -> None:
     """With no stored credentials, usage-limits resolves no accounts."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
     _ = CredentialStore()
 
     accounts = CodexProvider.resolve_accounts()
     assert [acct.account_id for acct in accounts] == []
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        "_test_codex_resolve_accounts_prefers_recent_login",
+        "_test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_accounts",
+        "_test_codex_resolve_accounts_returns_empty_without_store",
+    ],
+)
+def test_codex_resolve_accounts_in_isolated_home(tmp_path: Path, function: str) -> None:
+    _run_isolated(tmp_path, function)

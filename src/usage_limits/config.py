@@ -72,6 +72,7 @@ class ClaudeSettings(BaseModel):
 
 class CodexSettings(BaseModel):
     api_url: str = "https://chatgpt.com/backend-api/wham/usage"
+    oauth_token_endpoint: str = "https://auth.openai.com/oauth/token"
 
 
 class ChatGPTProSettings(BaseModel):

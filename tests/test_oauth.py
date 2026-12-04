@@ -1,280 +1,145 @@
-import contextlib
-import threading
-import time
+import base64
+import hashlib
+import json
+import os
+import subprocess
+import sys
 import urllib.parse
-from typing import Any
+from pathlib import Path
 
 import pytest
 import requests
-import responses
 
+from tests.http_replay import Exchange, replay
 from usage_limits.auth.oauth import LocalhostBrowserFlow
 
 
-def test_refresh_success() -> None:
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret="test_secret",
-        scopes=[],
-        auth_url="https://auth.example.com",
-        token_url="https://token.example.com/token",
-    )
-
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.POST,
-            "https://token.example.com/token",
-            json={"access_token": "new_access_123", "expires_in": 3600},
-            status=200,
+@pytest.mark.parametrize("rotation", [False, True])
+def test_refresh_exchanges_real_form_and_preserves_rotation(rotation: bool) -> None:
+    payload = {"access_token": "new_access_123", "expires_in": 3600}
+    if rotation:
+        payload["refresh_token"] = "new_refresh_123"
+    with replay(Exchange("POST", "/token", 200, payload)) as (origin, received):
+        flow = LocalhostBrowserFlow(
+            client_id="test_client",
+            client_secret="test_secret",
+            scopes=[],
+            auth_url=origin + "/authorize",
+            token_url=origin + "/token",
         )
-
         result = flow.refresh("old_refresh_123")
-
         assert result["access_token"] == "new_access_123"
         assert result["expires_at"] is not None
-        assert "T" in result["expires_at"]
-        assert result["new_refresh_token"] is None
-
-        assert len(rsps.calls) == 1
-        req = rsps.calls[0].request
-        body = urllib.parse.parse_qs(str(req.body))
-        assert body["grant_type"][0] == "refresh_token"
-        assert body["refresh_token"][0] == "old_refresh_123"
-        assert body["client_id"][0] == "test_client"
-        assert body["client_secret"][0] == "test_secret"
-
-
-def test_refresh_success_rotating() -> None:
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret="test_secret",
-        scopes=[],
-        auth_url="https://auth.example.com",
-        token_url="https://token.example.com/token",
-    )
-
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.POST,
-            "https://token.example.com/token",
-            json={
-                "access_token": "new_access_123",
-                "refresh_token": "new_refresh_123",
-                "expires_in": 3600,
-            },
-            status=200,
-        )
-
-        result = flow.refresh("old_refresh_123")
-
-        assert result["access_token"] == "new_access_123"
-        assert result["expires_at"] is not None
-        assert "T" in result["expires_at"]
-        assert result["new_refresh_token"] == "new_refresh_123"
+        assert result["new_refresh_token"] == ("new_refresh_123" if rotation else None)
+        assert urllib.parse.parse_qs(received[0].body.decode()) == {
+            "grant_type": ["refresh_token"],
+            "refresh_token": ["old_refresh_123"],
+            "client_id": ["test_client"],
+            "client_secret": ["test_secret"],
+        }
 
 
 def test_refresh_missing_keys_raises_keyerror() -> None:
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret="test_secret",
-        scopes=[],
-        auth_url="https://auth.example.com",
-        token_url="https://token.example.com/token",
-    )
-
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.POST,
-            "https://token.example.com/token",
-            json={"expires_in": 3600},
-            status=200,
+    with replay(Exchange("POST", "/token", 200, {"expires_in": 3600})) as (origin, _):
+        flow = LocalhostBrowserFlow(
+            client_id="test_client",
+            client_secret="test_secret",
+            scopes=[],
+            auth_url=origin + "/authorize",
+            token_url=origin + "/token",
         )
-
         with pytest.raises(KeyError):
             flow.refresh("old_refresh_123")
 
 
-class StderrCapture:
-    def __init__(self) -> None:
-        self.output = ""
-        self.auth_url: str | None = None
-
-    def write(self, s: str) -> None:
-        self.output += s
-        if "http://" in s or "https://" in s:
-            for line in s.splitlines():
-                if "http" in line:
-                    self.auth_url = line.strip()
-
-    def flush(self) -> None:
-        pass
-
-
-def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BROWSER", "true")
-
-    cap = StderrCapture()
-    monkeypatch.setattr("sys.stderr", cap)
-
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret="test_secret",
-        scopes=["read", "write"],
-        auth_url="https://auth.example.com/auth",
-        token_url="https://token.example.com/token",
-        use_pkce=True,
-    )
-
-    result: dict[str, Any] = {}
-    exc = []
-
-    def run_flow() -> None:
-        try:
-            result.update(flow.login())
-        except Exception as e:
-            exc.append(e)
-
-    t = threading.Thread(target=run_flow)
-    t.daemon = True
-
-    import re
-
-    with responses.RequestsMock() as rsps:
-        rsps.add_passthru(re.compile(r"http://127\.0\.0\.1:.*"))
-        rsps.add(
-            responses.POST,
-            "https://token.example.com/token",
-            json={
-                "access_token": "acc_token_123",
-                "refresh_token": "ref_token_123",
-                "expires_in": 3600,
-            },
-            status=200,
+@pytest.mark.parametrize("valid_state", [True, False])
+def test_login_real_callback_and_pkce(tmp_path: Path, valid_state: bool) -> None:
+    exchanges = (
+        (
+            Exchange(
+                "POST",
+                "/token",
+                200,
+                {
+                    "access_token": "acc_token_123",
+                    "refresh_token": "ref_token_123",
+                    "expires_in": 3600,
+                },
+            ),
         )
-
-        t.start()
-
-        for _ in range(50):
-            if cap.auth_url:
-                break
-            time.sleep(0.05)
-
-        assert cap.auth_url is not None
-
-        parsed = urllib.parse.urlparse(cap.auth_url)
-        query = urllib.parse.parse_qs(parsed.query)
-
-        redirect_uri = query["redirect_uri"][0]
-        state = query["state"][0]
-        assert "code_challenge" in query
-
-        assert redirect_uri.startswith("http://127.0.0.1:")
-
-        callback_url = f"{redirect_uri}?state={state}&code=auth_code_123"
-        resp = requests.get(callback_url)
-        assert resp.status_code == 200
-        assert "Authentication Successful" in resp.text
-
-        t.join(timeout=2.0)
-        assert not t.is_alive()
-
-        if exc:
-            raise exc[0]
-
-        assert result["access_token"] == "acc_token_123"
-        assert result["refresh_token"] == "ref_token_123"
-        assert "T" in result["expires_at"]
-        assert result["email"] == "unknown"
-
-        assert len(rsps.calls) == 1
-        req = rsps.calls[0].request
-        body = urllib.parse.parse_qs(str(req.body))
-        assert body["grant_type"][0] == "authorization_code"
-        assert body["code"][0] == "auth_code_123"
-        assert body["client_id"][0] == "test_client"
-        assert body["client_secret"][0] == "test_secret"
-        assert "code_verifier" in body
-
-
-def test_login_flow_invalid_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BROWSER", "true")
-    cap = StderrCapture()
-    monkeypatch.setattr("sys.stderr", cap)
-
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret="test_secret",
-        scopes=["read"],
-        auth_url="https://auth.example.com/auth",
-        token_url="https://token.example.com/token",
+        if valid_state
+        else ()
     )
-
-    exc = []
-
-    def run_flow() -> None:
-        try:
-            flow.login()
-        except Exception as e:
-            exc.append(e)
-
-    t = threading.Thread(target=run_flow)
-    t.daemon = True
-    t.start()
-
-    for _ in range(50):
-        if cap.auth_url:
-            break
-        time.sleep(0.05)
-
-    assert cap.auth_url is not None
-    parsed = urllib.parse.urlparse(cap.auth_url)
-    query = urllib.parse.parse_qs(parsed.query)
-    redirect_uri = query["redirect_uri"][0]
-
-    callback_url = f"{redirect_uri}?state=wrong_state_abc&code=auth_code_123"
-    resp = requests.get(callback_url)
-    assert resp.status_code == 200
-    assert "Invalid state" in resp.text
-
-    t.join(timeout=2.0)
-    assert len(exc) == 1
-    assert "Invalid state parameter" in str(exc[0])
-
-
-def test_login_flow_can_omit_google_params(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BROWSER", "true")
-    cap = StderrCapture()
-    monkeypatch.setattr("sys.stderr", cap)
-
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret="test_secret",
-        scopes=[],
-        auth_url="https://auth.example.com/auth",
-        token_url="https://token.example.com/token",
-        access_type=None,
-        prompt=None,
-    )
-
-    def run_flow() -> None:
-        with contextlib.suppress(Exception):
-            flow.login()
-
-    t = threading.Thread(target=run_flow)
-    t.daemon = True
-    t.start()
-
-    for _ in range(50):
-        if cap.auth_url:
-            break
-        time.sleep(0.05)
-
-    assert cap.auth_url is not None
-    parsed = urllib.parse.urlparse(cap.auth_url)
-    query = urllib.parse.parse_qs(parsed.query)
-
-    assert "access_type" not in query
-    assert "prompt" not in query
+    with replay(*exchanges) as (origin, received):
+        with subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                """
+import json, sys
+from usage_limits.auth.oauth import LocalhostBrowserFlow
+flow = LocalhostBrowserFlow(
+    client_id="test_client", client_secret="test_secret", scopes=["read", "write"],
+    auth_url=sys.argv[1] + "/authorize", token_url=sys.argv[1] + "/token",
+    use_pkce=True, open_browser=False, access_type=None, prompt=None,
+)
+print(json.dumps(flow.login()))
+""",
+                origin,
+            ],
+            env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as process:
+            try:
+                assert process.stderr is not None
+                assert "Please open this URL" in process.stderr.readline()
+                url = process.stderr.readline().strip()
+                parsed = urllib.parse.urlparse(url)
+                query = urllib.parse.parse_qs(parsed.query)
+                assert parsed.path == "/authorize"
+                assert "access_type" not in query and "prompt" not in query
+                assert query["code_challenge_method"] == ["S256"]
+                redirect_uri = query["redirect_uri"][0]
+                assert redirect_uri.startswith("http://127.0.0.1:")
+                state = query["state"][0] if valid_state else "wrong-state"
+                resp = requests.get(
+                    redirect_uri,
+                    params={"state": state, "code": "auth_code_123"},
+                    timeout=5,
+                )
+                assert resp.status_code == 200
+                stdout, stderr = process.communicate(timeout=10)
+                if valid_state:
+                    assert "Authentication Successful" in resp.text
+                    assert process.returncode == 0, stderr
+                    result = json.loads(stdout)
+                    assert result["access_token"] == "acc_token_123"
+                    assert result["refresh_token"] == "ref_token_123"
+                    assert result["email"] == "unknown"
+                    body = urllib.parse.parse_qs(received[0].body.decode())
+                    assert body["grant_type"] == ["authorization_code"]
+                    assert body["code"] == ["auth_code_123"]
+                    assert body["client_id"] == ["test_client"]
+                    assert body["client_secret"] == ["test_secret"]
+                    assert body["redirect_uri"] == [redirect_uri]
+                    challenge = (
+                        base64.urlsafe_b64encode(
+                            hashlib.sha256(body["code_verifier"][0].encode()).digest()
+                        )
+                        .decode()
+                        .rstrip("=")
+                    )
+                    assert query["code_challenge"] == [challenge]
+                else:
+                    assert "Invalid state" in resp.text
+                    assert process.returncode != 0
+                    assert "Invalid state parameter" in stderr
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
 
 
 @pytest.mark.live
@@ -343,25 +208,29 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai() -> None:
 
 
 def test_refresh_json_error_surfaces_response_body() -> None:
-    flow = LocalhostBrowserFlow(
-        client_id="test_client",
-        client_secret=None,
-        scopes=[],
-        auth_url="https://auth.example.com",
-        token_url="https://token.example.com/token",
-        token_encoding="json",
-    )
-
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.POST,
-            "https://token.example.com/token",
-            json={
+    with replay(
+        Exchange(
+            "POST",
+            "/token",
+            400,
+            {
                 "error": "invalid_grant",
                 "error_description": "Refresh token expired",
             },
-            status=400,
         )
-
+    ) as (origin, received):
+        flow = LocalhostBrowserFlow(
+            client_id="test_client",
+            client_secret=None,
+            scopes=[],
+            auth_url=origin + "/authorize",
+            token_url=origin + "/token",
+            token_encoding="json",
+        )
         with pytest.raises(requests.HTTPError, match="Refresh token expired"):
             flow.refresh("old_refresh_123")
+        assert json.loads(received[0].body) == {
+            "grant_type": "refresh_token",
+            "refresh_token": "old_refresh_123",
+            "client_id": "test_client",
+        }
