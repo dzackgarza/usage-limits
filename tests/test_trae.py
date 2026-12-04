@@ -61,3 +61,10 @@ def test_trae_rejects_nonstring_token_before_network_request() -> None:
     )
     with pytest.raises(TypeError):
         provider.fetch_raw()
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_trae_empty_entitlement_inventory_fails(code: int) -> None:
+    """An empty or failed entitlement response cannot prove available quota."""
+    with pytest.raises(ValueError):
+        TraeProvider().to_rows({"code": code, "user_entitlement_pack_list": []})
