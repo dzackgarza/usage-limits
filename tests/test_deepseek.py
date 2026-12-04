@@ -6,7 +6,11 @@ import os
 
 import pytest
 
-from usage_limits.providers.deepseek import DeepseekBalance, DeepseekProvider
+from usage_limits.providers.deepseek import (
+    BalanceInfo,
+    DeepseekBalance,
+    DeepseekProvider,
+)
 
 
 @pytest.fixture
@@ -109,6 +113,57 @@ def test_to_rows_insufficient_balance_still_returns_row(
     rows = provider.to_rows(raw)
     assert len(rows) == 1
     assert rows[0].pct_used == 100.0
+
+
+@pytest.mark.parametrize(
+    "balances",
+    [
+        [],
+        [
+            {
+                "currency": "CNY",
+                "total_balance": "110.00",
+                "granted_balance": "10.00",
+                "topped_up_balance": "100.00",
+            }
+        ],
+    ],
+)
+def test_missing_usd_balance_fails(
+    provider: DeepseekProvider, balances: list[BalanceInfo]
+) -> None:
+    """CNY example comes from https://api-docs.deepseek.com/api/get-user-balance/."""
+    with pytest.raises(ValueError):
+        provider.to_rows({"is_available": True, "balance_infos": balances})
+
+
+def test_usd_balance_is_selected_by_currency(provider: DeepseekProvider) -> None:
+    """The documented response supports both CNY and USD balances."""
+    raw: DeepseekBalance = {
+        "is_available": True,
+        "balance_infos": [
+            {
+                "currency": "CNY",
+                "total_balance": "110.00",
+                "granted_balance": "10.00",
+                "topped_up_balance": "100.00",
+            },
+            {
+                "currency": "USD",
+                "total_balance": "8.66",
+                "granted_balance": "0.00",
+                "topped_up_balance": "8.66",
+            },
+        ],
+    }
+    (row,) = provider.to_rows(raw)
+    assert (row.identifier, row.pct_used, row.reset_at) == (
+        "DeepSeek ($10.00)",
+        13,
+        None,
+    )
+    assert provider.metadata(raw, [row])["currency"] == "USD"
+    assert provider.metadata(raw, [row])["total_balance"] == "8.66"
 
 
 @pytest.mark.live
