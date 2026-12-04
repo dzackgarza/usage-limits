@@ -96,3 +96,11 @@ def test_freebuff_keychain_profile_reads_native_store(tmp_path: Path) -> None:
     )
     with pytest.raises(subprocess.CalledProcessError):
         provider.fetch_raw()
+
+
+def test_freebuff_missing_session_status_fails() -> None:
+    session = json.loads((FIXTURE_DIR / "session_active.json").read_text())
+    del session["status"]
+    usage = json.loads((FIXTURE_DIR / "usage.json").read_text())
+    with pytest.raises(KeyError):
+        FreebuffProvider().to_rows({"session": session, "usage": usage})
