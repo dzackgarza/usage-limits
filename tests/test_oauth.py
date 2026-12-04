@@ -173,7 +173,7 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai() -> None:
     )
 
     port = flow.port
-    redirect_host = getattr(flow, "redirect_host", "127.0.0.1")
+    redirect_host = flow.redirect_host
     redirect_uri = f"http://{redirect_host}:{port}{flow.callback_path}"
 
     params = {

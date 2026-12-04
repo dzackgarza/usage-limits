@@ -23,7 +23,7 @@ class Exchange:
 class Request:
     method: str
     path: str
-    authorization: str | None
+    headers: dict[str, str]
     body: bytes
 
 
@@ -40,11 +40,13 @@ def replay(*exchanges: Exchange) -> Iterator[tuple[str, list[Request]]]:
             self.respond()
 
         def respond(self) -> None:
-            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            body = (
+                self.rfile.read(int(self.headers["Content-Length"]))
+                if "Content-Length" in self.headers
+                else b""
+            )
             received.append(
-                Request(
-                    self.command, self.path, self.headers.get("Authorization"), body
-                )
+                Request(self.command, self.path, dict(self.headers.items()), body)
             )
             if not pending or (self.command, self.path) != (
                 pending[0].method,

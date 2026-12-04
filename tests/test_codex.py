@@ -408,8 +408,8 @@ def test_codex_store_refresh_persists_rotated_token(tmp_path: Path) -> None:
     ) as (origin, received):
         _configure_replay(tmp_path, origin)
         _run_isolated(tmp_path, "_refresh_rotates_credentials")
-        assert received[0].authorization == "Bearer old_access"
-        assert received[2].authorization == "Bearer new_access"
+        assert received[0].headers["Authorization"] == "Bearer old_access"
+        assert received[2].headers["Authorization"] == "Bearer new_access"
         body = urllib.parse.parse_qs(received[1].body.decode())
         assert body["grant_type"] == ["refresh_token"]
         assert body["refresh_token"] == ["old_refresh"]
