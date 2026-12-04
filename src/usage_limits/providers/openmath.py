@@ -97,6 +97,11 @@ class OpenMathProvider(ProviderAccount):
 
     def to_rows(self, raw: OpenMathUsageResponse) -> list[UsageRow]:
         windows = raw["windows"]
+        inventory = [window["window"] for window in windows]
+        if len(inventory) != len(WINDOW_MAP) or set(inventory) != WINDOW_MAP.keys():
+            raise ValueError(
+                f"Unexpected OpenMath quota window inventory: {inventory!r}"
+            )
         rows: list[UsageRow] = []
         for win in windows:
             api_window = win["window"]
