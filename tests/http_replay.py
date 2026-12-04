@@ -1,11 +1,11 @@
 """Replay explicit HTTP exchanges through a real loopback TCP listener."""
 
+import json
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 from threading import Thread
 
 from pydantic import JsonValue
