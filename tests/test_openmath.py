@@ -76,3 +76,12 @@ def test_openmath_inactive_windows_have_no_reset_time() -> None:
         ("OpenMath (5h)", 0, None),
         ("OpenMath (7d)", 0, None),
     ]
+
+
+@pytest.mark.parametrize("indices", [[], [0], [1], [0, 0], [0, 1, 1]])
+def test_openmath_requires_one_of_each_quota_window(indices: list[int]) -> None:
+    """A truncated or duplicate window inventory cannot certify account usage."""
+    raw = json.loads(FIXTURE.read_text())
+    raw["windows"] = [raw["windows"][index] for index in indices]
+    with pytest.raises(ValueError):
+        OpenMathProvider().to_rows(cast(OpenMathUsageResponse, raw))
