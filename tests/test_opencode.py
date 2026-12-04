@@ -84,3 +84,13 @@ def test_opencode_zen_to_rows_rate_limited() -> None:
     assert row.pct_used == 100.0
     assert row.is_exhausted is True
     assert row.reset_at is None
+
+
+@pytest.mark.live
+def test_opencode_zen_live_probe_normalizes_availability() -> None:
+    provider = OpenCodeZenProvider()
+    raw = provider.fetch_raw()
+    (row,) = provider.to_rows(raw)
+    expected = (0, False) if raw["available"] else (100, True)
+    assert (row.pct_used, row.is_exhausted) == expected
+    assert (row.identifier, row.reset_at) == ("OpenCode Zen", None)
