@@ -117,3 +117,20 @@ def test_copilot_missing_billing_mode_fails(tmp_path: Path) -> None:
     with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
         _configure(tmp_path, origin)
         _run_copilot(tmp_path, "_assert_missing_billing_mode", True)
+
+
+def _assert_no_finite_allowance() -> None:
+    provider = CopilotProvider()
+    with pytest.raises(ValueError):
+        provider.to_rows(provider.fetch_raw())
+
+
+@pytest.mark.parametrize("field,value", [("has_quota", False), ("unlimited", True)])
+def test_copilot_requires_finite_allowance(
+    tmp_path: Path, field: str, value: bool
+) -> None:
+    raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
+    raw["quota_snapshots"]["premium_interactions"][field] = value
+    with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
+        _configure(tmp_path, origin)
+        _run_copilot(tmp_path, "_assert_no_finite_allowance", True)

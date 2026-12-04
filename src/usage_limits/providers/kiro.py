@@ -222,7 +222,9 @@ class KiroProvider(ProviderAccount):
 
             total = breakdown["usageLimit"]
             used = breakdown["currentUsage"]
-            pct_used = round((used / total * 100) if total > 0 else 0.0)
+            if total <= 0:
+                raise ValueError(f"Invalid Kiro credit allowance: {total}")
+            pct_used = round(used / total * 100)
             reset_at = datetime.fromtimestamp(breakdown["nextDateReset"], tz=UTC)
 
             rows.append(

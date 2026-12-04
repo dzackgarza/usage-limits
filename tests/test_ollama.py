@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from usage_limits.providers.ollama import OllamaProvider
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
@@ -26,3 +28,8 @@ def test_ollama_to_rows_extracts_session_and_weekly_windows() -> None:
     assert seven_day.pct_used == 100.0
     assert seven_day.is_exhausted is True
     assert seven_day.reset_at == datetime.fromisoformat("2030-01-15T12:00:00+00:00")
+
+
+def test_ollama_rejects_page_without_usage_meters() -> None:
+    with pytest.raises(ValueError):
+        OllamaProvider().to_rows({"html": "<html></html>"})

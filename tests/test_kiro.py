@@ -19,7 +19,25 @@ from usage_limits.providers.kiro import (
     KiroProvider,
     KiroRefreshResponse,
     KiroStoredToken,
+    KiroUsageResponse,
 )
+
+
+def test_kiro_captured_exhausted_credits() -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    (row,) = KiroProvider().to_rows(cast(KiroUsageResponse, raw))
+    assert row.identifier == "Kiro (Credit)"
+    assert row.pct_used == 100
+    assert row.reset_at == datetime.fromtimestamp(1780272000, tz=UTC)
+    assert row.is_exhausted
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_kiro_rejects_nonpositive_credit_allowance(limit: int) -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    raw["usageBreakdownList"][0]["usageLimit"] = limit
+    with pytest.raises(ValueError):
+        KiroProvider().to_rows(cast(KiroUsageResponse, raw))
 
 
 @pytest.mark.live
