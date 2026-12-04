@@ -212,9 +212,6 @@ class KiroProvider(ProviderAccount):
 
     def to_rows(self, raw: KiroUsageResponse) -> list[UsageRow]:
         breakdown_list = raw["usageBreakdownList"]
-        if not breakdown_list:
-            return []
-
         rows: list[UsageRow] = []
         for breakdown in breakdown_list:
             if breakdown["resourceType"] != "CREDIT":
@@ -239,9 +236,9 @@ class KiroProvider(ProviderAccount):
             if free_trial and free_trial["freeTrialStatus"] != "EXPIRED":
                 bonus_total = free_trial["usageLimit"]
                 bonus_used = free_trial["currentUsage"]
-                bonus_pct = round(
-                    (bonus_used / bonus_total * 100) if bonus_total > 0 else 0.0
-                )
+                if bonus_total <= 0:
+                    raise ValueError(f"Invalid Kiro bonus allowance: {bonus_total}")
+                bonus_pct = round(bonus_used / bonus_total * 100)
                 bonus_reset = datetime.fromtimestamp(
                     free_trial["freeTrialExpiry"], tz=UTC
                 )
@@ -254,6 +251,8 @@ class KiroProvider(ProviderAccount):
                     )
                 )
 
+        if not rows:
+            raise ValueError("Kiro response has no credit meter")
         return rows
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
