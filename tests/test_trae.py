@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from usage_limits.providers.trae import TraeProvider
+from usage_limits.providers.trae import TraeProvider, TraeUsageResponse
 
 
 @pytest.mark.live
@@ -24,7 +24,7 @@ def test_trae_live_api() -> None:
 
     assert len(raw["user_entitlement_pack_list"]) >= 1
 
-    assert len(rows) >= 0
+    assert rows
 
     for row in rows:
         assert row.identifier is not None
@@ -68,3 +68,31 @@ def test_trae_empty_entitlement_inventory_fails(code: int) -> None:
     """An empty or failed entitlement response cannot prove available quota."""
     with pytest.raises(ValueError):
         TraeProvider().to_rows({"code": code, "user_entitlement_pack_list": []})
+
+
+def test_trae_entitlement_without_reportable_quota_fails() -> None:
+    """The legacy entitlement structure alone does not certify any metered usage."""
+    raw: TraeUsageResponse = {
+        "code": 0,
+        "user_entitlement_pack_list": [
+            {
+                "product_type": 0,
+                "status": 1,
+                "entitlement_base_info": {
+                    "product_type": 0,
+                    "quota": {"basic_usage_limit": 0, "bonus_usage_limit": 0},
+                    "end_time": 1748044800,
+                    "product_extra": {"subscription_extra": None},
+                },
+                "usage": {
+                    "basic_usage_amount": 0,
+                    "bonus_usage_amount": 0,
+                    "is_flash_consuming": False,
+                    "pay_go_amount": 0,
+                },
+                "next_billing_time": 0,
+            }
+        ],
+    }
+    with pytest.raises(ValueError):
+        TraeProvider().to_rows(raw)

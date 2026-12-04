@@ -349,10 +349,12 @@ class TraeProvider(ProviderAccount):
     def to_rows(self, raw: TraeUsageResponse) -> list[UsageRow]:
         rows: list[UsageRow] = []
 
+        if raw["code"] != 0:
+            raise ValueError(f"Trae usage API returned code {raw['code']}")
         packs = raw["user_entitlement_pack_list"]
 
         if not packs:
-            return rows
+            raise ValueError("Trae usage response contains no entitlement packs")
 
         def tier_priority(pack: TraeEntitlementPack) -> int:
             pt = pack["entitlement_base_info"]["product_type"]
@@ -399,6 +401,8 @@ class TraeProvider(ProviderAccount):
                     )
                 )
 
+        if not rows:
+            raise ValueError("Trae entitlement contains no reportable quota")
         return rows
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
