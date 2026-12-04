@@ -40,6 +40,27 @@ def test_kiro_rejects_nonpositive_credit_allowance(limit: int) -> None:
         KiroProvider().to_rows(cast(KiroUsageResponse, raw))
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+def test_kiro_rejects_nonpositive_active_bonus_allowance(limit: int) -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    trial = raw["usageBreakdownList"][0]["freeTrialInfo"]
+    trial["freeTrialStatus"] = "ACTIVE"
+    trial["usageLimit"] = limit
+    with pytest.raises(ValueError):
+        KiroProvider().to_rows(cast(KiroUsageResponse, raw))
+
+
+@pytest.mark.parametrize("missing", ["empty", "noncredit"])
+def test_kiro_rejects_missing_credit_meter(missing: str) -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    if missing == "empty":
+        raw["usageBreakdownList"] = []
+    else:
+        raw["usageBreakdownList"][0]["resourceType"] = "UNKNOWN"
+    with pytest.raises(ValueError):
+        KiroProvider().to_rows(cast(KiroUsageResponse, raw))
+
+
 @pytest.mark.live
 def test_kiro_live_api() -> None:
     """Kiro fetch_raw + to_rows against live API must produce valid rows."""
