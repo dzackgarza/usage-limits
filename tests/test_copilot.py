@@ -1,4 +1,4 @@
-"""Copilot's legacy quota contract through the actual CLI and HTTP boundaries."""
+"""Copilot quota contracts through the actual CLI and HTTP boundaries."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _assert_captured_quota() -> None:
     rows = provider.to_rows(provider.fetch_raw())
     assert len(rows) == 1
     premium = rows[0]
-    assert premium.identifier == "Copilot (30d)"
+    assert premium.identifier == "Copilot premium requests (monthly)"
     assert premium.pct_used == 100.0
     assert premium.is_exhausted is True
     assert premium.reset_at == datetime(2026, 6, 22, 0, 0, tzinfo=UTC)
@@ -87,3 +87,33 @@ def test_copilot_requires_cli_credentials_before_http(tmp_path: Path) -> None:
     with replay() as (origin, _):
         _configure(tmp_path, origin)
         _run_copilot(tmp_path, "_assert_missing_cli_credential", False)
+
+
+def _assert_captured_ai_credits() -> None:
+    provider = CopilotProvider()
+    rows = provider.to_rows(provider.fetch_raw())
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
+        ("Copilot AI credits (monthly)", 64, datetime(2027, 1, 1, tzinfo=UTC))
+    ]
+
+
+def test_copilot_fetches_and_normalizes_captured_ai_credits(tmp_path: Path) -> None:
+    raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
+    with replay(Exchange("GET", "/user", 200, raw)) as (origin, received):
+        _configure(tmp_path, origin)
+        _run_copilot(tmp_path, "_assert_captured_ai_credits", True)
+        assert received[0].headers["Authorization"] == "token local-test-token"
+
+
+def _assert_missing_billing_mode() -> None:
+    provider = CopilotProvider()
+    with pytest.raises(KeyError):
+        provider.to_rows(provider.fetch_raw())
+
+
+def test_copilot_missing_billing_mode_fails(tmp_path: Path) -> None:
+    raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
+    del raw["quota_snapshots"]["premium_interactions"]["token_based_billing"]
+    with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
+        _configure(tmp_path, origin)
+        _run_copilot(tmp_path, "_assert_missing_billing_mode", True)

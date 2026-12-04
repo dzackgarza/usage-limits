@@ -161,6 +161,14 @@ Uses the GitHub OAuth token managed by `gh`.
 - **Setup**: Run `gh auth login`.
 
 - **Token**: Retrieved via `gh auth token`.
+- **Monthly allowance**: The existing `copilot_internal/user` endpoint reports the
+  included allowance under `quota_snapshots.premium_interactions`. Its
+  `token_based_billing` flag distinguishes AI credits from legacy premium requests.
+  The provider uses the reported percentage remaining and reset timestamp, rather
+  than assuming a rolling 30-day window or summing chat and completion quotas.
+  For migrated plans the allowance resets on the first day of each calendar month
+  at 00:00 UTC ([GitHub billing documentation](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing)).
+  The internal endpoint is not a documented stable public API.
 
 ### Cursor
 
