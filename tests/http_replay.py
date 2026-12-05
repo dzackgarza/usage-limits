@@ -23,7 +23,11 @@ def run_in_home(
     environment: dict[str, str] | None = None,
 ) -> None:
     """Execute a test assertion with fresh settings and no ambient credentials."""
-    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    env = {
+        "HOME": str(home),
+        "PATH": os.environ["PATH"],
+        "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+    }
     if environment is not None:
         env.update(environment)
     subprocess.run(

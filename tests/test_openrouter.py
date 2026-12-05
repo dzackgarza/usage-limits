@@ -117,21 +117,32 @@ def test_daily_policy_boundaries(
     assert provider.availability([row]) == []
 
 
-def test_inconsistent_remaining_count_fails() -> None:
-    """A positive remaining count must agree with used and limit."""
+def _assert_invalid_daily_quota() -> None:
     with pytest.raises(AssertionError):
-        OpenRouterProvider.parse_key_response(
-            {
-                "data": {
-                    "free_model_daily_requests": {
-                        "used": 16,
-                        "limit": 50,
-                        "remaining": 3,
-                    }
-                }
+        OpenRouterProvider().fetch_raw()
+
+
+@pytest.mark.parametrize("optimize", ["0", "1"])
+def test_inconsistent_remaining_count_fails(tmp_path: Path, optimize: str) -> None:
+    """A corrupt version of the captured counter must fail even under python -O."""
+    payload = {
+        "data": {"free_model_daily_requests": {"used": 16, "limit": 50, "remaining": 3}}
+    }
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/api/v1/key", 200, payload)) as (origin, received):
+        config = tmp_path / ".config/usage-limits/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(f'[openrouter]\nkey_endpoint = "{origin}/api/v1/key"\n')
+        run_in_home(
+            tmp_path,
+            __name__,
+            "_assert_invalid_daily_quota",
+            environment={
+                "OPENROUTER_API_KEY": token,
+                "PYTHONOPTIMIZE": optimize,
             },
-            CAPTURED_AT,
         )
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
 
 
 def test_missing_quota_data_fails() -> None:
