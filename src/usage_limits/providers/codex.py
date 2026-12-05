@@ -352,35 +352,38 @@ class CodexProvider(ProviderAccount):
             return result.returncode == 0
 
     @classmethod
-    def resolve_accounts(cls) -> Sequence[CodexProvider]:
-        """Return one ``CodexProvider`` per stored Codex credential, sorted by mtime."""
+    def resolve_collection_accounts(cls) -> Sequence[CodexProvider]:
+        """Enumerate active credentials without reading any account's token data."""
         from usage_limits.auth.store import CredentialStore
 
-        store = CredentialStore()
-        accounts = [
-            account
-            for account in store.list_accounts("codex")
+        return [
+            cls(account)
+            for account in CredentialStore().list_accounts("codex")
             if account not in cls.inactive_accounts
         ]
 
-        if not accounts:
-            return []
+    @classmethod
+    def resolve_accounts(cls) -> Sequence[CodexProvider]:
+        """Rank accounts for the single-account alias, preferring usable recent logins."""
+        from usage_limits.auth.store import CredentialStore
 
+        store = CredentialStore()
+        accounts = cls.resolve_collection_accounts()
         account_priority: dict[str, tuple[int, float]] = {}
-        for email in accounts:
+        for account in accounts:
+            email = account.account_id
             path = store._credential_path("codex", email)
             cred = store.get("codex", email)
             reauth_rank = 1 if "requires_reauth" in cred else 0
             account_priority[email] = (reauth_rank, path.stat().st_mtime)
 
-        sorted_accounts = sorted(
-            account_priority,
-            key=lambda account_id: (
-                account_priority[account_id][0],
-                -account_priority[account_id][1],
+        return sorted(
+            accounts,
+            key=lambda account: (
+                account_priority[account.account_id][0],
+                -account_priority[account.account_id][1],
             ),
         )
-        return [cls(email) for email in sorted_accounts]
 
 
 def _ts_to_dt(ts: int | None) -> datetime | None:

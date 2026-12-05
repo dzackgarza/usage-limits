@@ -289,10 +289,6 @@ class UsageProvider(ABC):
         """Return the path to a named provider state file."""
         return self._state_path / f"{name}.json"
 
-    # ------------------------------------------------------------------
-    # Caching
-    # ------------------------------------------------------------------
-
     _last_updated: datetime | None = None
 
     def _get_cache_path(self) -> Path:
@@ -302,7 +298,7 @@ class UsageProvider(ABC):
     def _read_cache(self, *, ignore_ttl: bool = False) -> tuple[Any, datetime] | None:
         """Return (raw, last_updated) if a cache entry with data exists, else None.
 
-        Returns None for entries that contain an error (``error_type``
+        Returns None for corrupt entries, entries that contain an error (``error_type``
         is present) or have no raw data — those trigger a live fetch on
         the next attempt.
 
@@ -315,8 +311,7 @@ class UsageProvider(ABC):
         try:
             data = json.loads(path.read_text())
         except json.JSONDecodeError:
-            return None  # truncated/corrupt cache — treat as a miss, refetch
-        # Error entries are always a cache miss — force a live fetch
+            return None
         if "error_type" in data:
             return None
         last_updated = datetime.fromisoformat(data["last_updated"])
@@ -325,10 +320,10 @@ class UsageProvider(ABC):
             and (datetime.now(UTC) - last_updated).total_seconds()
             >= self.cache_ttl_seconds
         ):
-            return None  # stale
+            return None
         raw = data.get("raw")
         if raw is None:
-            return None  # cached error, no data to return
+            return None
         return raw, last_updated
 
     def _write_cache(self, raw: Any) -> datetime:
@@ -426,3 +421,8 @@ class ProviderAccount(UsageProvider, ABC):
         Multi-account providers override to return one per account.
         """
         return [cls()]
+
+    @classmethod
+    def resolve_collection_accounts(cls) -> Sequence[ProviderAccount]:
+        """Enumerate all active accounts for independent collection workers."""
+        return cls.resolve_accounts()
