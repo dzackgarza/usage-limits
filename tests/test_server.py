@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
+import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+
+from tests.http_replay import run_in_home
 from google.protobuf.json_format import MessageToDict
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
@@ -62,30 +63,13 @@ def _exercise_unconfigured_sink() -> None:
 
 
 def test_sink_persists_traces_and_requires_authentication(tmp_path: Path) -> None:
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from tests.test_server import _exercise_sink; _exercise_sink()",
-        ],
-        env={
-            "HOME": str(tmp_path),
-            "PATH": os.environ["PATH"],
-            "OPENROUTER_SINK_TOKEN": "local-test-token",
-        },
-        check=True,
-        timeout=20,
+    run_in_home(
+        tmp_path,
+        __name__,
+        "_exercise_sink",
+        environment={"OPENROUTER_SINK_TOKEN": secrets.token_hex(16)},
     )
 
 
 def test_sink_rejects_requests_without_configured_token(tmp_path: Path) -> None:
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from tests.test_server import _exercise_unconfigured_sink; _exercise_unconfigured_sink()",
-        ],
-        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
-        check=True,
-        timeout=20,
-    )
+    run_in_home(tmp_path, __name__, "_exercise_unconfigured_sink")

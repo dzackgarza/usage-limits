@@ -30,22 +30,28 @@ def test_cursor_live_api() -> None:
     raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
-    assert raw["membershipType"] is not None
-
-    assert "plan" in raw["individualUsage"]
-    assert "onDemand" in raw["individualUsage"]
-
-    assert len(rows) >= 1
-
-    plan_row = rows[0]
-    assert plan_row.identifier is not None
-    assert plan_row.pct_used >= 0
-    assert isinstance(plan_row.is_exhausted, bool)
-
-    limit = raw["individualUsage"]["plan"]["limit"]
-    if isinstance(limit, int) and limit == 0:
-        assert plan_row.pct_used == 100.0
-        assert plan_row.is_exhausted is True
+    plan = raw["individualUsage"]["plan"]
+    on_demand = raw["individualUsage"]["onDemand"]
+    expected = [
+        (
+            "Cursor (30d)",
+            100
+            if plan["limit"] == 0
+            else max(0, min(100, round(100 * plan["used"] / plan["limit"]))),
+            datetime.fromisoformat(raw["billingCycleEnd"])
+            if raw["billingCycleEnd"]
+            else None,
+        )
+    ]
+    if on_demand["limit"] is not None and on_demand["limit"] > 0:
+        expected.append(
+            (
+                f"Cursor ({raw['membershipType']} - On Demand)",
+                max(0, min(100, round(100 * on_demand["used"] / on_demand["limit"]))),
+                None,
+            )
+        )
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == expected
 
 
 def test_cursor_is_not_in_default_collection() -> None:

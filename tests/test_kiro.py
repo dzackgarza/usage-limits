@@ -77,14 +77,37 @@ def test_kiro_live_api() -> None:
     raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
-    assert len(raw["usageBreakdownList"]) >= 1
-
-    assert len(rows) >= 1
-
-    for row in rows:
-        assert row.identifier is not None
-        assert row.pct_used >= 0
-        assert isinstance(row.is_exhausted, bool)
+    expected = []
+    for meter in raw["usageBreakdownList"]:
+        if meter["resourceType"] != "CREDIT":
+            continue
+        expected.append(
+            (
+                f"Kiro ({meter['displayName']})",
+                max(
+                    0,
+                    min(100, round(100 * meter["currentUsage"] / meter["usageLimit"])),
+                ),
+                datetime.fromtimestamp(meter["nextDateReset"], tz=UTC),
+            )
+        )
+        trial = meter["freeTrialInfo"]
+        if trial and trial["freeTrialStatus"] != "EXPIRED":
+            expected.append(
+                (
+                    f"Kiro Bonus ({meter['displayName']})",
+                    max(
+                        0,
+                        min(
+                            100,
+                            round(100 * trial["currentUsage"] / trial["usageLimit"]),
+                        ),
+                    ),
+                    datetime.fromtimestamp(trial["freeTrialExpiry"], tz=UTC),
+                )
+            )
+    assert expected
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == expected
 
 
 def _write_current_social_token_schema(db_path: Path) -> tuple[KiroStoredToken, str]:

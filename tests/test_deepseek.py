@@ -10,6 +10,7 @@ import pytest
 import requests
 
 from tests.http_replay import Exchange, replay, run_in_home
+from usage_limits.config import settings
 from usage_limits.providers.deepseek import (
     BalanceInfo,
     DeepseekBalance,
@@ -17,8 +18,8 @@ from usage_limits.providers.deepseek import (
 )
 
 
-@pytest.fixture
-def deepseek() -> DeepseekProvider:
+@pytest.fixture(name="deepseek")
+def _deepseek() -> DeepseekProvider:
     return DeepseekProvider()
 
 
@@ -218,8 +219,26 @@ def test_usd_balance_is_selected_by_currency(deepseek: DeepseekProvider) -> None
 def test_live_api_with_real_key(deepseek: DeepseekProvider) -> None:
     """When DEEPSEEK_API_KEY is set, fetch_raw returns real data from the API."""
     raw = deepseek.fetch_raw()
-    assert isinstance(raw, dict)
-    assert "is_available" in raw
-    assert "balance_infos" in raw
-    rows = deepseek.to_rows(raw)
-    assert isinstance(rows, list)
+    (wallet,) = [info for info in raw["balance_infos"] if info["currency"] == "USD"]
+    budget = settings.deepseek.max_amount
+    expected = max(
+        0, min(100, round(100 * (budget - float(wallet["total_balance"])) / budget))
+    )
+    (row,) = deepseek.to_rows(raw)
+    assert (row.identifier, row.pct_used, row.reset_at) == (
+        f"DeepSeek (${budget:.2f})",
+        expected,
+        None,
+    )
+    assert deepseek.metadata(raw, [row]) == {
+        "available": raw["is_available"],
+        **{
+            key: wallet[key]
+            for key in (
+                "currency",
+                "total_balance",
+                "granted_balance",
+                "topped_up_balance",
+            )
+        },
+    }
