@@ -91,21 +91,23 @@ def _assert_captured_usd_balance(balance: str, pct: str) -> None:
     ("fixture", "balance", "pct"),
     [
         ("deepseek-wallets.json", "0.00", "100"),
-        ("deepseek-funded-wallet.json", "8.76", "12"),
+        ("deepseek-funded-wallet.json", "4.99", "50"),
     ],
 )
 def test_captured_deepseek_wallet_through_http(
     tmp_path: Path, fixture: str, balance: str, pct: str
 ) -> None:
-    """Replay the reported upstream capture and published funded API example.
+    """Replay the reported upstream captures of multi-currency balances.
 
     https://github.com/QuantumNous/new-api/issues/7916 (October 20, 2026).
     Preserve the redaction: this provider reports the configured USD budget,
     not the account's aggregate purchasing power across currencies. Replay the
     captured wallets in reverse order to verify currency-based selection.
-    The funded response is the full sample published in
-    https://github.com/robinebers/openusage/issues/569 (June 9, 2026).
-    Its author calls it a sample API response, not explicitly a live capture.
+    The funded wallet array is the sanitized response published in
+    https://github.com/esengine/DeepSeek-Reasonix/issues/724. The enclosing
+    object is reconstructed from the documented API schema; the availability
+    flag is not included in that published excerpt. This is a verified wallet
+    fixture, not a full authenticated response capture.
     """
     raw = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text())
     raw["balance_infos"].reverse()
