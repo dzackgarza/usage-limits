@@ -14,12 +14,14 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
+from usage_limits.auth.store import CredentialStore
 from usage_limits.base import ProviderAccount
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.registry import collect_all
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
-NCTS_AGY_ACCOUNT = "zack@ncts.ntu.edu.tw"
 
 
 def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
@@ -28,7 +30,8 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
     Regression: the provider previously posted an empty
     ``retrieveUserQuotaSummary`` request, which reported every model as
     available while agy's project-scoped quota summary reported the exhausted
-    Claude/GPT pool.
+    Claude/GPT pool. The disabled 5h window inherits the binding weekly
+    limit rather than its own raw remainingFraction.
     """
     provider = AntigravityAccount(account_id="test@example.com")
     raw = json.loads(
@@ -37,7 +40,6 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
     rows = provider.to_rows(raw)
     by_id = {r.identifier: r for r in rows}
 
-    # Pooled plan -> one row per (pool, window).
     assert set(by_id) == {
         "Gemini Models (Weekly)",
         "Gemini Models (5h)",
@@ -45,18 +47,14 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
         "Claude and GPT models (5h)",
     }
 
-    # Gemini pool fully available.
     assert by_id["Gemini Models (Weekly)"].pct_used == 0
     assert by_id["Gemini Models (5h)"].pct_used == 0
 
-    # Claude/GPT weekly pool exhausted (remainingFraction 0).
     claude_weekly = by_id["Claude and GPT models (Weekly)"]
     assert claude_weekly.pct_used == 100
     assert claude_weekly.is_exhausted is True
     assert claude_weekly.reset_at == datetime(2026, 6, 28, 23, 55, 58, tzinfo=UTC)
 
-    # The disabled 5h window inherits the binding (weekly) limit, not its own
-    # raw remainingFraction (0.108) — the group is blocked until the weekly reset.
     claude_5h = by_id["Claude and GPT models (5h)"]
     assert claude_5h.pct_used == 100
     assert claude_5h.reset_at == datetime(2026, 6, 28, 23, 55, 58, tzinfo=UTC)
@@ -74,7 +72,6 @@ def test_antigravity_permodel_shape() -> None:
     assert "Gemini 3.5 Flash (High)" in ids
     assert "Claude Sonnet 4.6 (Thinking)" in ids
     assert "GPT-OSS 120B (Medium)" in ids
-    # Fixture has remainingFraction 1 across the board.
     assert all(r.pct_used == 0 for r in rows)
 
 
@@ -85,16 +82,14 @@ def test_antigravity_quota_summary_request_uses_load_code_assist_project() -> No
     ) == {"project": "speedy-ally-1jts2"}
 
 
-def test_antigravity_ncts_load_code_assist_returns_project() -> None:
-    """Live NCTS account response includes the project needed for quota scoping."""
-    accounts = {
-        account.account_id: account for account in AntigravityAccount.resolve_accounts()
-    }
-    provider = accounts[NCTS_AGY_ACCOUNT]
-
-    raw = provider._load_code_assist(provider._request_headers())
-
-    assert raw["cloudaicompanionProject"] != ""
+@pytest.mark.live
+def test_antigravity_load_code_assist_returns_project() -> None:
+    """Every configured live account exposes the project needed for quota scoping."""
+    accounts = AntigravityAccount.resolve_accounts()
+    assert accounts, "Configure Antigravity accounts for live acceptance"
+    for provider in accounts:
+        raw = provider._load_code_assist(provider._request_headers())
+        assert raw["cloudaicompanionProject"] != ""
 
 
 def test_antigravity_availability_reflects_exhausted_pool() -> None:
@@ -113,6 +108,7 @@ def test_antigravity_availability_reflects_exhausted_pool() -> None:
     )
 
 
+@pytest.mark.live
 def test_antigravity_fetch_raw_returns_data() -> None:
     """Live API test: fetch_raw must return the quota-summary groups, not raise."""
     accounts = AntigravityAccount.resolve_accounts()
@@ -134,6 +130,7 @@ def test_antigravity_fetch_raw_returns_data() -> None:
         assert 0 <= row.pct_used <= 100
 
 
+@pytest.mark.live
 def test_antigravity_has_resolve_accounts_classmethod() -> None:
     """AntigravityAccount must expose a resolve_accounts classmethod."""
     assert hasattr(AntigravityAccount, "resolve_accounts")
@@ -145,11 +142,16 @@ def test_antigravity_has_resolve_accounts_classmethod() -> None:
         assert "@" in acc.account_id
 
 
+@pytest.mark.live
 def test_antigravity_produces_per_account_snapshots() -> None:
     """collect_all produces one snapshot per Antigravity account."""
+    expected = set(CredentialStore().list_accounts("antigravity"))
+    assert expected
     collection = collect_all(providers=["antigravity"])
     antigravity_snaps = [s for s in collection.providers if s.provider == "antigravity"]
-    assert len(antigravity_snaps) >= 1
+    assert len(antigravity_snaps) == len(expected)
+    assert {snap.account for snap in antigravity_snaps} == expected
+    assert any(snap.status == "ok" and snap.rows for snap in antigravity_snaps)
     for snap in antigravity_snaps:
         assert snap.account is not None
         assert "@" in snap.account

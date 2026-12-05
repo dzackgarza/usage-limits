@@ -1,83 +1,129 @@
-"""OpenRouter usage limits provider."""
+"""OpenRouter free-model daily policy usage from authenticated key metadata."""
 
 from __future__ import annotations
 
-import json
+import os
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
+
+import requests
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import ModelAvailability, UsageRow
 
 
-class OpenRouterRaw(TypedDict):
-    count: int
+class FreeModelDailyRequests(TypedDict):
+    used: int
+    limit: int
+    remaining: int
+
+
+class OpenRouterKeyData(TypedDict):
+    free_model_daily_requests: FreeModelDailyRequests
+
+
+class OpenRouterKeyResponse(TypedDict):
+    data: OpenRouterKeyData
+
+
+class OpenRouterRaw(FreeModelDailyRequests):
+    reset_at: str
 
 
 class OpenRouterProvider(ProviderAccount):
-    """OpenRouter daily request quota tracker.
-
-    Free tier: 50 req/day (never purchased credits) or 1000 req/day (credits
-    purchased at least once). Resets at UTC midnight.
-    """
+    """Track the provider's UTC-day counter, not locally observed requests."""
 
     slug = "openrouter"
     name = "OpenRouter"
     state_dir = "openrouter_usage"
 
-    # Default — override via config
-    FREE_DAILY_LIMIT = 1000
-
     def provider_name(self) -> str:
         return "OpenRouter"
 
-    def _state_file(self, name: str = "") -> Path:
-        from usage_limits.config import resolve_path
-        from usage_limits.config import settings as _cfg
-
-        return resolve_path(_cfg.paths.openrouter_state_file)
-
-    def fetch_raw(self) -> OpenRouterRaw:
-        state_file = self._state_file()
-        state: dict[str, int] = json.loads(state_file.read_text())
-        today = datetime.now(UTC).date().isoformat()
-        return {"count": state[today]}
-
-    def to_rows(self, raw: OpenRouterRaw) -> list[UsageRow]:
-        request_count = raw["count"]
-        pct_used = (
-            (request_count / self.FREE_DAILY_LIMIT * 100)
-            if self.FREE_DAILY_LIMIT > 0
-            else 0.0
-        )
-        now = datetime.now(UTC)
-        tomorrow = (now + timedelta(days=1)).replace(
+    @staticmethod
+    def parse_key_response(
+        payload: OpenRouterKeyResponse, captured_at: datetime
+    ) -> OpenRouterRaw:
+        quota = payload["data"]["free_model_daily_requests"]
+        used = quota["used"]
+        limit = quota["limit"]
+        remaining = quota["remaining"]
+        assert type(used) is int and used >= 0
+        assert type(limit) is int and limit > 0
+        assert type(remaining) is int
+        assert (remaining <= 0) == (used >= limit)
+        assert captured_at.tzinfo is not None
+        tomorrow = (captured_at.astimezone(UTC) + timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
+        return {
+            "used": used,
+            "limit": limit,
+            "remaining": remaining,
+            "reset_at": tomorrow.isoformat(),
+        }
+
+    def fetch_raw(self) -> OpenRouterRaw:
+        key = os.environ["OPENROUTER_API_KEY"]
+        before = datetime.now(UTC)
+        response = requests.get(
+            "https://openrouter.ai/api/v1/key",
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        captured_at = datetime.now(UTC)
+        assert before.date() == captured_at.date(), "Request crossed the UTC reset"
+        return self.parse_key_response(
+            cast(OpenRouterKeyResponse, response.json()), captured_at
+        )
+
+    def to_rows(self, raw: OpenRouterRaw) -> list[UsageRow]:
+        used, limit, remaining = raw["used"], raw["limit"], raw["remaining"]
+        assert limit > 0 and used >= 0
+        if used == 0:
+            pct_used = 0
+        elif used >= limit:
+            pct_used = 100
+        else:
+            pct_used = max(1, min(99, round(100 * used / limit)))
         return [
             UsageRow(
-                identifier="OpenRouter (daily)",
-                pct_used=round(pct_used),
-                reset_at=tomorrow,
+                identifier=f"OpenRouter free-model daily policy ({used}/{limit}; {remaining} left)",
+                pct_used=pct_used,
+                reset_at=datetime.fromisoformat(raw["reset_at"]),
             )
         ]
+
+    def metadata(
+        self, raw: OpenRouterRaw, rows: list[UsageRow]
+    ) -> dict[str, int | str]:
+        return {
+            "used": raw["used"],
+            "limit": raw["limit"],
+            "remaining": raw["remaining"],
+            "scope": "free-model daily policy; enforcement exemptions not reported",
+        }
+
+    def availability(self, rows: list[UsageRow]) -> list[ModelAvailability]:
+        """The policy counter cannot determine account or model availability."""
+        return []
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
         return False
 
     def notify_always(self, rows: list[UsageRow]) -> None:
-        daily_row = next((r for r in rows if "daily" in r.identifier), None)
-        if daily_row and daily_row.pct_used == 0:
+        (daily_row,) = rows
+        if daily_row.pct_used == 0:
             self.send_ntfy(
-                "OpenRouter Daily Reset",
-                f"OpenRouter daily limit reset!\n\n{self.FREE_DAILY_LIMIT} requests available.",
+                "OpenRouter Free-Model Daily Policy Reset",
+                daily_row.identifier,
                 tags="white_check_mark,rocket",
             )
 
     def _handle_notifications(self, rows: list[UsageRow]) -> None:
-        daily_row = next((r for r in rows if "daily" in r.identifier), None)
-        if not daily_row or not daily_row.is_exhausted or not daily_row.reset_at:
+        (daily_row,) = rows
+        if not daily_row.is_exhausted or daily_row.reset_at is None:
             return
         notif_id = f"openrouter-daily-{int(daily_row.reset_at.timestamp())}"
         if self._notification_scheduled(notif_id):
@@ -85,9 +131,9 @@ class OpenRouterProvider(ProviderAccount):
             return
         success, msg = self._schedule_notification(
             reset_dt=daily_row.reset_at,
-            summary=f"Daily request limit reset ({self.FREE_DAILY_LIMIT} requests)",
+            summary=f"UTC daily policy resets where applicable ({daily_row.identifier})",
             notif_id=notif_id,
-            title="OpenRouter Daily Reset",
+            title="OpenRouter Free-Model Daily Policy Reset",
         )
         if success:
             print(f"🔔 Notification scheduled for {msg}")

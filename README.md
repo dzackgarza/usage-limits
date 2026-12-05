@@ -65,7 +65,7 @@ field in `usage-limits providers list --json` is false.
 | OpenCode Go | Cookie scrape | Visit opencode.ai and log in via Chromium |
 | OpenCode Zen | API probe | Nothing — pings a free endpoint, no auth needed |
 | OpenMath | OpenMath session | Run `usage-limits login openmath` |
-| OpenRouter | OTLP trace sink | Start the built-in trace server with `OPENROUTER_SINK_TOKEN` set |
+| OpenRouter | Authenticated key metadata | Set `OPENROUTER_API_KEY` |
 | Trae | SQLite database | Have Trae installed and logged in |
 
 ## Provider setup
@@ -219,7 +219,10 @@ A successful response means the service is available.
 
 - **Setup**: Nothing required — no auth, no local files.
 
-- **Note**: Shows 0% used when available, errors propagate if the endpoint is down.
+- **Note**: Shows 0% used when available, 100% on HTTP 429; other errors propagate.
+  The free probe model and API base are configurable under `[opencode]` as
+  `zen_probe_model` and `zen_api_base`. Check the current [model catalog](https://opencode.ai/zen/v1/models)
+  before replacing a retired free model.
 
 ### OpenMath
 
@@ -233,14 +236,23 @@ Run the same command again to replace an expired or revoked session.
 
 ### OpenRouter
 
-Usage is tracked by a built-in OTLP trace sink server that receives trace exports from OpenRouter and writes daily request counts to a state file.
+Set `OPENROUTER_API_KEY` and run `usage-limits --provider openrouter` or
+`usage-openrouter`. The provider reads `data.free_model_daily_requests` from
+[GET /api/v1/key](https://openrouter.ai/docs/api_reference/limits#checking-your-limits).
+It reports the service's used, limit and remaining counts for the UTC day, not a
+local trace estimate. The daily ceiling is selected by OpenRouter and the counter
+resets at midnight UTC. Missing credentials or missing quota data fail
+explicitly.
 
-- **Setup**: Start the server with `usage-limits serve`, with `OPENROUTER_SINK_TOKEN` set in the environment.
-  Then configure OpenRouter to export OTLP traces to the server's `/v1/traces` endpoint.
+This is the free-model daily policy counter. Exempt accounts/endpoints, BYOK,
+paid traffic and per-minute limits are not described by this counter. The API does
+not identify enforcement exemptions, so this provider does not infer actual
+model/account availability. Reset notices describe only the daily policy counter.
+OpenRouter remains inactive by default; explicitly request its provider.
 
-- **File**: `~/.local/state/openrouter_usage/traces.json` — daily count map written by the sink server.
-
-- **Note**: Inactive by default — not collected unless explicitly enabled (no server running = no trace data).
+The existing OTLP sink (`usage-limits serve`, `OPENROUTER_SINK_TOKEN`) can still
+record locally observed traces in `~/.local/state/openrouter_usage/traces.json`.
+Those counts are not substituted for the provider's quota.
 
 ### Trae
 
@@ -249,6 +261,14 @@ Reads session tokens from the Trae global storage file, then exchanges them for 
 - **Setup**: Install Trae and log in.
 
 - **File**: `~/.config/Trae/User/globalStorage/storage.json` (Linux) or equivalent per-platform path.
+
+## Configuration
+
+The optional `~/.config/usage-limits/config.toml` contains only overrides to the
+built-in defaults. `just init-config` creates an empty configuration without
+replacing an existing one. The [settings models](src/usage_limits/config.py)
+are the authoritative reference for sections, keys and default values.
+Relative credential paths resolve against the home directory.
 
 ## Caching
 
@@ -274,7 +294,9 @@ usage-window refresh times.
 
 ## Development
 
-- `just check`: Run lint, typecheck, and tests.
+- `just check`: Run lint, typecheck, and all tests (requires a configured live-provider environment).
+- `just test-hosted`: Run credential-independent acceptance in a temporary home without inherited credential environment variables. Install Bun and gum for the actual native credential lookup and terminal login boundary. GitHub Check and Publish share this acceptance action and build the package.
+- `just test-live`: Run tests requiring live endpoints or actual provider accounts. Configure providers using the setup instructions above. Missing credentials, rejected requests and unavailable endpoints fail acceptance. To verify one configured provider, run `just test-live tests/test_codex.py`; a subset is not full live acceptance. Do not copy personal credentials to hosted CI.
 
 - `just bump`: Increment the patch version and tag it.
 

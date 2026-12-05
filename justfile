@@ -78,6 +78,14 @@ check-file $file:
         timeout 60 uv run --no-sync ruff format --check "$file"
     } 2>&1 | tee -a "$log"
 
+[doc("Run credential-independent hosted acceptance (including real local tools)")]
+test-hosted:
+    uv run python scripts/test_hosted.py
+
+[doc("Run actual configured live-provider acceptance; missing credentials fail")]
+test-live *ARGS:
+    uv run pytest -m live {{ARGS}}
+
 [doc("Print usage limits as JSON")]
 [private]
 collect *ARGS:

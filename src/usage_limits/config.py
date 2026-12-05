@@ -4,8 +4,11 @@ Search order:
   1. ``~/.config/usage-limits/config.toml`` (user config)
   2. All defaults embedded below — the TOML file is optional.
 
-Every value has a built-in default matching the current hardcoded constant,
-so the config file only needs entries that the user actually wants to override.
+The config file only needs entries that the user actually wants to override.
+Provider modules must access ``settings`` inside methods rather than importing
+it at module scope: config imports the package registry, which imports providers.
+Importing ``resolve_path`` at module scope is safe. Modules outside that cycle
+can import ``settings`` directly or call ``get_settings()``.
 """
 
 from __future__ import annotations
@@ -47,7 +50,11 @@ class ServerSettings(BaseModel):
 
 
 class AntigravitySettings(BaseModel):
-    """OAuth and API values for the Antigravity/Google Cloud Code provider."""
+    """OAuth and API values for the Antigravity/Google Cloud Code provider.
+
+    Antigravity CLI uses the daily release channel with its own quota pools.
+    Querying production can report available quota while the CLI is rate-limited.
+    """
 
     client_id: str = (
         "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
@@ -104,12 +111,8 @@ class DeepseekSettings(BaseModel):
 
 class OpenCodeSettings(BaseModel):
     auth_url: str = "https://opencode.ai/auth"
-    zen_api_base: str = "https://opencode.ai/zen/v1"
-    zen_probe_model: str = "deepseek-v4-flash-free"
-
-
-class OpenRouterSettings(BaseModel):
-    daily_limit: int = 1000
+    zen_api_base: str = "https://opencode.ai/inference/openai/v1"
+    zen_probe_model: str = "deepseek-v4.1-flash-free"
 
 
 class TraeSettings(BaseModel):
@@ -161,7 +164,6 @@ class Settings(BaseModel):
     ollama: OllamaSettings = OllamaSettings()
     deepseek: DeepseekSettings = DeepseekSettings()
     opencode: OpenCodeSettings = OpenCodeSettings()
-    openrouter: OpenRouterSettings = OpenRouterSettings()
     trae: TraeSettings = TraeSettings()
     freebuff: FreebuffSettings = FreebuffSettings()
     openmath: OpenMathSettings = OpenMathSettings()

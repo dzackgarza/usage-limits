@@ -37,7 +37,6 @@ def test_claude_to_rows_with_captured_fixture() -> None:
     assert weekly_scoped.pct_used == 77
     assert weekly_scoped.is_exhausted is False
     assert weekly_scoped.reset_at == datetime(2026, 11, 4, 5, 0, 0, 206332, tzinfo=UTC)
-    # A model-scoped pool must be marked so consumers do not treat it as the account window.
     assert weekly_scoped.model == "Fable"
 
     spend = rows[2]
@@ -104,6 +103,7 @@ def test_claude_saved_resets_no_grant() -> None:
     assert resets.applicable_now_count == 0
 
 
+@pytest.mark.live
 def test_claude_live_usage_includes_reset_inventory() -> None:
     raw = ClaudeProvider().fetch_raw()
 

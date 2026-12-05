@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from usage_limits.base import ProviderAccount
 from usage_limits.providers.agy_secret import AgySecretPoolAccount
 from usage_limits.providers.antigravity import AntigravityAccount
@@ -50,6 +52,7 @@ def test_agy_secret_reuses_pooled_parsing_with_own_label() -> None:
     assert not any(n.startswith("Antigravity:") for n in names)
 
 
+@pytest.mark.live
 def test_agy_secret_resolves_antigravity_accounts() -> None:
     """Reuses the antigravity credential store (no separate login)."""
     accounts = AgySecretPoolAccount.resolve_accounts()
@@ -60,6 +63,7 @@ def test_agy_secret_resolves_antigravity_accounts() -> None:
         assert "@" in acc.account_id
 
 
+@pytest.mark.live
 def test_agy_secret_fetch_raw_returns_data() -> None:
     """Live API test: fetch_raw hits the production host and returns quota groups."""
     accounts = AgySecretPoolAccount.resolve_accounts()

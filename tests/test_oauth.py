@@ -32,10 +32,9 @@ def test_refresh_success() -> None:
 
         assert result["access_token"] == "new_access_123"
         assert result["expires_at"] is not None
-        assert "T" in result["expires_at"]  # ISO format
+        assert "T" in result["expires_at"]
         assert result["new_refresh_token"] is None
 
-        # Verify the POST request was correct
         assert len(rsps.calls) == 1
         req = rsps.calls[0].request
         body = urllib.parse.parse_qs(str(req.body))
@@ -87,7 +86,7 @@ def test_refresh_missing_keys_raises_keyerror() -> None:
         rsps.add(
             responses.POST,
             "https://token.example.com/token",
-            json={"expires_in": 3600},  # Missing access_token
+            json={"expires_in": 3600},
             status=200,
         )
 
@@ -112,12 +111,8 @@ class StderrCapture:
 
 
 def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    # We must set BROWSER=true so webbrowser.open doesn't actually open a browser during the test.
-    # We use monkeypatch.setenv because it simulates a real environment configuration
-    # (unlike monkeypatch.setattr which is a mock/simulated object).
     monkeypatch.setenv("BROWSER", "true")
 
-    # Capture stderr to get the dynamically generated auth_url and port
     cap = StderrCapture()
     monkeypatch.setattr("sys.stderr", cap)
 
@@ -130,7 +125,6 @@ def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
         use_pkce=True,
     )
 
-    # We will run the login flow in a thread because it runs a blocking HTTPServer
     result: dict[str, Any] = {}
     exc = []
 
@@ -147,7 +141,6 @@ def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with responses.RequestsMock() as rsps:
         rsps.add_passthru(re.compile(r"http://127\.0\.0\.1:.*"))
-        # Mock the token exchange endpoint
         rsps.add(
             responses.POST,
             "https://token.example.com/token",
@@ -161,7 +154,6 @@ def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
         t.start()
 
-        # Wait for the thread to print the auth_url
         for _ in range(50):
             if cap.auth_url:
                 break
@@ -169,7 +161,6 @@ def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
         assert cap.auth_url is not None
 
-        # Parse the auth_url to get the redirect_uri and state
         parsed = urllib.parse.urlparse(cap.auth_url)
         query = urllib.parse.parse_qs(parsed.query)
 
@@ -179,26 +170,22 @@ def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
         assert redirect_uri.startswith("http://127.0.0.1:")
 
-        # Now simulate the browser redirecting back to our local server
         callback_url = f"{redirect_uri}?state={state}&code=auth_code_123"
         resp = requests.get(callback_url)
         assert resp.status_code == 200
         assert "Authentication Successful" in resp.text
 
-        # Wait for the flow thread to finish
         t.join(timeout=2.0)
         assert not t.is_alive()
 
         if exc:
             raise exc[0]
 
-        # Verify the returned credential
         assert result["access_token"] == "acc_token_123"
         assert result["refresh_token"] == "ref_token_123"
         assert "T" in result["expires_at"]
         assert result["email"] == "unknown"
 
-        # Verify the POST request was correct
         assert len(rsps.calls) == 1
         req = rsps.calls[0].request
         body = urllib.parse.parse_qs(str(req.body))
@@ -206,7 +193,7 @@ def test_login_flow_success(monkeypatch: pytest.MonkeyPatch) -> None:
         assert body["code"][0] == "auth_code_123"
         assert body["client_id"][0] == "test_client"
         assert body["client_secret"][0] == "test_secret"
-        assert "code_verifier" in body  # PKCE was used
+        assert "code_verifier" in body
 
 
 def test_login_flow_invalid_state(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -244,7 +231,6 @@ def test_login_flow_invalid_state(monkeypatch: pytest.MonkeyPatch) -> None:
     query = urllib.parse.parse_qs(parsed.query)
     redirect_uri = query["redirect_uri"][0]
 
-    # Send a request with an INVALID state
     callback_url = f"{redirect_uri}?state=wrong_state_abc&code=auth_code_123"
     resp = requests.get(callback_url)
     assert resp.status_code == 200
@@ -260,7 +246,6 @@ def test_login_flow_can_omit_google_params(monkeypatch: pytest.MonkeyPatch) -> N
     cap = StderrCapture()
     monkeypatch.setattr("sys.stderr", cap)
 
-    # Codex needs to omit these Google-specific parameters to avoid authorize_hydra_invalid_request
     flow = LocalhostBrowserFlow(
         client_id="test_client",
         client_secret="test_secret",
@@ -292,10 +277,10 @@ def test_login_flow_can_omit_google_params(monkeypatch: pytest.MonkeyPatch) -> N
     assert "prompt" not in query
 
 
+@pytest.mark.live
 def test_codex_authorize_url_resolves_correctly_on_live_openai() -> None:
     from usage_limits.auth.oauth import LocalhostBrowserFlow
 
-    # Simulate the actual flow construction from login_codex
     flow = LocalhostBrowserFlow(
         client_id="app_EMoamEEZ73f0CkXaXp7hrann",
         client_secret=None,
@@ -322,7 +307,6 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai() -> None:
         redirect_host="localhost",
     )
 
-    # Replicate url generation logic from login()
     port = flow.port
     redirect_host = getattr(flow, "redirect_host", "127.0.0.1")
     redirect_uri = f"http://{redirect_host}:{port}{flow.callback_path}"
@@ -350,10 +334,9 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai() -> None:
     auth_url = urllib.parse.urlunparse(url_parts)
 
     resp = requests.get(auth_url, timeout=10)
-    if resp.headers.get("cf-mitigated") == "challenge":
-        pytest.skip(
-            "auth.openai.com served a Cloudflare bot challenge; the URL itself was not judged"
-        )
+    assert resp.headers.get("cf-mitigated") != "challenge", (
+        "Cloudflare challenge prevented validation of the live authorization URL"
+    )
     assert "error" not in resp.url
     assert "authorize_hydra_invalid_request" not in resp.text
     assert resp.status_code == 200
@@ -373,7 +356,10 @@ def test_refresh_json_error_surfaces_response_body() -> None:
         rsps.add(
             responses.POST,
             "https://token.example.com/token",
-            json={"error": "invalid_grant", "error_description": "Refresh token expired"},
+            json={
+                "error": "invalid_grant",
+                "error_description": "Refresh token expired",
+            },
             status=400,
         )
 
