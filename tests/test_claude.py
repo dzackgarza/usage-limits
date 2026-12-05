@@ -20,7 +20,9 @@ from usage_limits.providers.claude import ClaudeProvider, ClaudeUsageResponse
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
-def _assert_captured_usage(token: str) -> None:
+def _assert_captured_usage(
+    token: str, expected_rows: str, captured_at: str, expected_resets: str
+) -> None:
     CredentialStore().save(
         "claude",
         "default",
@@ -33,33 +35,92 @@ def _assert_captured_usage(token: str) -> None:
     )
     provider = ClaudeProvider()
     raw = provider.fetch_raw()
-    rows = provider.to_rows(raw)
-
-    assert len(rows) == 3
-
-    weekly_all = rows[0]
-    assert weekly_all.identifier == "Claude (weekly)"
-    assert weekly_all.pct_used == 100
-    assert weekly_all.is_exhausted is True
-    assert weekly_all.reset_at == datetime(2026, 11, 4, 5, 0, 0, 206173, tzinfo=UTC)
-    assert weekly_all.model is None
-
-    weekly_scoped = rows[1]
-    assert weekly_scoped.identifier == "Claude (Fable)"
-    assert weekly_scoped.pct_used == 77
-    assert weekly_scoped.is_exhausted is False
-    assert weekly_scoped.reset_at == datetime(2026, 11, 4, 5, 0, 0, 206332, tzinfo=UTC)
-    assert weekly_scoped.model == "Fable"
-
-    spend = rows[2]
-    assert spend.identifier == "Claude (API Spend $250)"
-    assert spend.pct_used == 100
-    assert spend.is_exhausted is True
-    assert spend.reset_at == datetime(2026, 11, 5, 7, 59, 0, tzinfo=UTC)
+    assert [
+        [
+            row.identifier,
+            row.pct_used,
+            row.is_exhausted,
+            row.reset_at.isoformat() if row.reset_at else None,
+            row.model,
+        ]
+        for row in provider.to_rows(raw)
+    ] == json.loads(expected_rows)
+    at = datetime.fromisoformat(captured_at)
+    if expected_resets == "null":
+        with pytest.raises(AssertionError):
+            provider.saved_resets(raw, at=at)
+    else:
+        resets = provider.saved_resets(raw, at=at)
+        assert [resets.available_count, resets.applicable_now_count] == json.loads(
+            expected_resets
+        )
+        assert resets.usage_url == "https://claude.ai/settings/usage"
 
 
-def test_claude_captured_usage_through_http(tmp_path: Path) -> None:
-    payload = json.loads((FIXTURE_DIR / "claude_response.json").read_text())
+@pytest.mark.parametrize(
+    ("fixture", "captured_at", "expected_rows", "expected_resets"),
+    [
+        (
+            "claude_response.json",
+            "2026-11-03T19:24:34.236959+00:00",
+            [
+                (
+                    "Claude (weekly)",
+                    100,
+                    True,
+                    "2026-11-04T05:00:00.206173+00:00",
+                    None,
+                ),
+                (
+                    "Claude (Fable)",
+                    77,
+                    False,
+                    "2026-11-04T05:00:00.206332+00:00",
+                    "Fable",
+                ),
+                (
+                    "Claude (API Spend $250)",
+                    100,
+                    True,
+                    "2026-11-05T07:59:00+00:00",
+                    None,
+                ),
+            ],
+            None,
+        ),
+        (
+            "claude-reset-inventory-20261205.json",
+            "2026-12-05T06:15:34.332708+00:00",
+            [
+                (
+                    "Claude (weekly)",
+                    88,
+                    False,
+                    "2026-12-09T05:00:00.017782+00:00",
+                    None,
+                ),
+                (
+                    "Claude (Fable)",
+                    100,
+                    True,
+                    "2026-12-09T05:00:00.017977+00:00",
+                    "Fable",
+                ),
+            ],
+            (0, 0),
+        ),
+    ],
+    ids=["historical-spend", "current-exhausted-grants"],
+)
+def test_claude_captured_usage_through_http(
+    tmp_path: Path,
+    fixture: str,
+    captured_at: str,
+    expected_rows: list[tuple[str, int, bool, str, str | None]],
+    expected_resets: tuple[int, int] | None,
+) -> None:
+    """Replay actual OAuth usage captures; December 5 capture retains only consumed fields."""
+    payload = json.loads((FIXTURE_DIR / fixture).read_text())
     token = secrets.token_hex(16)
     with replay(Exchange("GET", "/usage?cedar_ember=1", 200, payload)) as (
         origin,
@@ -68,7 +129,15 @@ def test_claude_captured_usage_through_http(tmp_path: Path) -> None:
         config = tmp_path / ".config/usage-limits/config.toml"
         config.parent.mkdir(parents=True)
         config.write_text(f'[claude]\napi_url = "{origin}/usage"\n')
-        run_in_home(tmp_path, __name__, "_assert_captured_usage", token)
+        run_in_home(
+            tmp_path,
+            __name__,
+            "_assert_captured_usage",
+            token,
+            json.dumps(expected_rows),
+            captured_at,
+            json.dumps(expected_resets),
+        )
         assert received[0].headers["Authorization"] == f"Bearer {token}"
         assert received[0].headers["anthropic-beta"] == "oauth-2025-04-20"
 

@@ -1,0 +1,60 @@
+{
+  "limits": [
+    {
+      "kind": "weekly_all",
+      "group": "weekly",
+      "percent": 88,
+      "severity": "warning",
+      "resets_at": "2026-12-09T05:00:00.017782+00:00",
+      "scope": null,
+      "is_active": false
+    },
+    {
+      "kind": "weekly_scoped",
+      "group": "weekly",
+      "percent": 100,
+      "severity": "critical",
+      "resets_at": "2026-12-09T05:00:00.017977+00:00",
+      "scope": {
+        "model": {"id": null, "display_name": "Fable"},
+        "surface": null
+      },
+      "is_active": true
+    }
+  ],
+  "iguana_necktie": null,
+  "cedar_ember": {
+    "eligible": true,
+    "ineligible_reason": null,
+    "grants": [
+      {
+        "resets_left": 0,
+        "starts_at": "2026-11-10T21:30:00+00:00",
+        "ends_at": "2026-12-10T22:00:00+00:00",
+        "paused": false,
+        "usable_now": false
+      },
+      {
+        "resets_left": 0,
+        "starts_at": "2026-11-09T18:00:00+00:00",
+        "ends_at": "2027-03-09T07:59:00+00:00",
+        "paused": false,
+        "usable_now": false
+      },
+      {
+        "resets_left": 0,
+        "starts_at": "2026-11-09T18:00:00+00:00",
+        "ends_at": "2027-03-09T07:59:00+00:00",
+        "paused": false,
+        "usable_now": false
+      },
+      {
+        "resets_left": 0,
+        "starts_at": "2026-11-09T18:00:00+00:00",
+        "ends_at": "2027-03-09T07:59:00+00:00",
+        "paused": false,
+        "usable_now": false
+      }
+    ]
+  }
+}
