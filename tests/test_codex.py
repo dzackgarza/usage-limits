@@ -7,18 +7,16 @@ rotated OAuth refresh tokens during 401 token refresh.
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
-import urllib.parse
 import time
+import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from usage_limits.auth.store import CredentialStore, StoredCredential
-from tests.http_replay import Exchange, replay
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.auth.oauth import OAuthReauthRequiredError
+from usage_limits.auth.store import CredentialStore, StoredCredential
 from usage_limits.providers.codex import CodexProvider, WhamUsageResponse
 from usage_limits.registry import collect_all
 
@@ -342,16 +340,7 @@ def test_codex_should_not_anchor_zero_spark_non_5h_bucket() -> None:
 
 
 def _run_isolated(home: Path, function: str) -> None:
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            f"from tests.test_codex import {function}; {function}()",
-        ],
-        env={"HOME": str(home), "PATH": os.environ["PATH"]},
-        check=True,
-        timeout=20,
-    )
+    run_in_home(home, __name__, function)
 
 
 def _configure_replay(home: Path, origin: str) -> None:

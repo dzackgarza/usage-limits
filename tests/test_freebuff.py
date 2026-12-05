@@ -6,16 +6,14 @@ Uses captured real API responses to exercise the fetch_raw → to_rows pipeline.
 from __future__ import annotations
 
 import json
-import os
 import secrets
 import subprocess
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from tests.http_replay import Exchange, replay
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.freebuff import FreebuffProvider
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "freebuff"
@@ -78,17 +76,7 @@ def test_freebuff_captured_response_through_fetch(tmp_path: Path, status: str) -
         Exchange("GET", "/session", 200, session),
     ) as (origin, received):
         _configure_replay(tmp_path, origin, token)
-        subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import sys; from tests.test_freebuff import _assert_captured_rows; _assert_captured_rows(sys.argv[1])",
-                status,
-            ],
-            env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
-            check=True,
-            timeout=20,
-        )
+        run_in_home(tmp_path, __name__, "_assert_captured_rows", status)
         assert [request.headers["Authorization"] for request in received] == [
             f"Bearer {token}"
         ] * 2

@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import json
-import os
 import secrets
-import subprocess
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from tests.http_replay import Exchange, replay
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.openmath import OpenMathProvider, OpenMathUsageResponse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "openmath_usage.json"
@@ -43,19 +40,11 @@ def test_openmath_captured_response_normalizes_usage(tmp_path: Path) -> None:
             f'[openmath]\norgs_url = "{origin}/v1/orgs"\n'
             f'api_url = "{origin}/v1/org_model_usage"\n'
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "from tests.test_openmath import _assert_captured_usage; _assert_captured_usage()",
-            ],
-            env={
-                "HOME": str(tmp_path),
-                "PATH": os.environ["PATH"],
-                "OPENMATH_SESSION_TOKEN": token,
-            },
-            check=True,
-            timeout=20,
+        run_in_home(
+            tmp_path,
+            __name__,
+            "_assert_captured_usage",
+            environment={"OPENMATH_SESSION_TOKEN": token},
         )
         assert [request.headers["authorization"] for request in received] == [
             f"Bearer {token}"

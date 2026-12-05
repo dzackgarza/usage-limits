@@ -8,10 +8,7 @@ and calls the AWS CodeWhisperer getUsageLimits API.
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
-import subprocess
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -19,7 +16,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from tests.http_replay import Exchange, replay
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.kiro import (
     KiroProvider,
     KiroRefreshResponse,
@@ -138,18 +135,13 @@ def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
         config.write_text(
             f'[paths]\nkiro_db = "{db_path}"\n[kiro]\nusage_endpoint = "{origin}/getUsageLimits"\n'
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import sys; from tests.test_kiro import _assert_kiro_captured_exhausted_credits; _assert_kiro_captured_exhausted_credits(*sys.argv[1:])",
-                token["access_token"],
-                token["refresh_token"],
-                arn,
-            ],
-            env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
-            check=True,
-            timeout=20,
+        run_in_home(
+            tmp_path,
+            __name__,
+            "_assert_kiro_captured_exhausted_credits",
+            token["access_token"],
+            token["refresh_token"],
+            arn,
         )
         assert received[0].headers["Authorization"] == f"Bearer {token['access_token']}"
 

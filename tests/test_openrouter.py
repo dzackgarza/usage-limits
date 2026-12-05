@@ -1,23 +1,18 @@
 """OpenRouter daily quota parser and policy-window regressions."""
 
-from datetime import UTC, datetime, timedelta
-import os
 import secrets
-import subprocess
-import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
 import pytest
 import requests
 
-from tests.http_replay import Exchange, replay
-
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.openrouter import (
     OpenRouterKeyResponse,
     OpenRouterProvider,
 )
-
 
 CAPTURED_AT = datetime(2026, 11, 15, 17, 30, tzinfo=UTC)
 RESET_AT = datetime(2026, 11, 16, tzinfo=UTC)
@@ -27,15 +22,10 @@ def _run_openrouter(home: Path, origin: str, check: str, token: str | None) -> N
     config = home / ".config/usage-limits/config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(f'[openrouter]\nkey_endpoint = "{origin}/api/v1/key"\n')
-    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    env: dict[str, str] = {}
     if token is not None:
         env["OPENROUTER_API_KEY"] = token
-    subprocess.run(
-        [sys.executable, "-c", f"from tests.test_openrouter import {check}; {check}()"],
-        env=env,
-        check=True,
-        timeout=20,
-    )
+    run_in_home(home, __name__, check, environment=env)
 
 
 def _assert_captured_daily_limit() -> None:

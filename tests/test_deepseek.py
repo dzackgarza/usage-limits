@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import secrets
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 import requests
 
-from tests.http_replay import Exchange, replay
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.deepseek import (
     BalanceInfo,
     DeepseekBalance,
@@ -29,15 +26,10 @@ def _run_deepseek(home: Path, origin: str, check: str, token: str | None) -> Non
     config = home / ".config/usage-limits/config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(f'[deepseek]\napi_base = "{origin}"\nmax_amount = 10.0\n')
-    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    env: dict[str, str] = {}
     if token is not None:
         env["DEEPSEEK_API_KEY"] = token
-    subprocess.run(
-        [sys.executable, "-c", f"from tests.test_deepseek import {check}; {check}()"],
-        env=env,
-        check=True,
-        timeout=20,
-    )
+    run_in_home(home, __name__, check, environment=env)
 
 
 def _assert_missing_key() -> None:

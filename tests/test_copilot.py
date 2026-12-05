@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 import requests
 
-from tests.http_replay import Exchange, replay
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.copilot import CopilotProvider
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
@@ -44,22 +42,11 @@ def _assert_missing_cli_credential() -> None:
 
 def _run_copilot(home: Path, function: str, token: bool) -> None:
     env = {
-        "HOME": str(home),
-        "PATH": os.environ["PATH"],
         "GH_CONFIG_DIR": str(home / ".config/gh"),
     }
     if token:
         env["GH_TOKEN"] = "local-test-token"
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            f"from tests.test_copilot import {function}; {function}()",
-        ],
-        env=env,
-        check=True,
-        timeout=20,
-    )
+    run_in_home(home, __name__, function, environment=env)
 
 
 def _configure(home: Path, origin: str) -> None:

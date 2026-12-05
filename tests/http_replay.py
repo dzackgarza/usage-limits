@@ -1,14 +1,44 @@
 """Replay explicit HTTP exchanges through a real loopback TCP listener."""
 
 import json
+import os
+import subprocess
+import sys
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 
 from pydantic import JsonValue
+
+
+def run_in_home(
+    home: Path,
+    module: str,
+    function: str,
+    *args: str,
+    environment: dict[str, str] | None = None,
+) -> None:
+    """Execute a test assertion with fresh settings and no ambient credentials."""
+    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    if environment is not None:
+        env.update(environment)
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import importlib, sys; getattr(importlib.import_module(sys.argv[1]), sys.argv[2])(*sys.argv[3:])",
+            module,
+            function,
+            *args,
+        ],
+        env=env,
+        check=True,
+        timeout=20,
+    )
 
 
 @dataclass(frozen=True)
