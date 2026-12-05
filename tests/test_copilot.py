@@ -124,7 +124,7 @@ def test_copilot_missing_billing_mode_fails(tmp_path: Path) -> None:
         _run_copilot(tmp_path, "_assert_missing_billing_mode", token)
 
 
-def _assert_no_finite_allowance() -> None:
+def _assert_invalid_quota() -> None:
     provider = CopilotProvider()
     with pytest.raises(ValueError):
         provider.to_rows(provider.fetch_raw())
@@ -139,7 +139,16 @@ def test_copilot_requires_finite_allowance(
     token = secrets.token_hex(16)
     with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
         _configure(tmp_path, origin)
-        _run_copilot(tmp_path, "_assert_no_finite_allowance", token)
+        _run_copilot(tmp_path, "_assert_invalid_quota", token)
+
+
+def test_copilot_rejects_reset_without_timezone(tmp_path: Path) -> None:
+    raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
+    raw["quota_reset_date_utc"] = "2027-01-01T00:00:00"
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
+        _configure(tmp_path, origin)
+        _run_copilot(tmp_path, "_assert_invalid_quota", token)
 
 
 @pytest.mark.live
