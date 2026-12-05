@@ -52,6 +52,8 @@ class OpenRouterProvider(ProviderAccount):
         assert type(limit) is int and limit > 0
         assert type(remaining) is int
         assert (remaining <= 0) == (used >= limit)
+        if used < limit:
+            assert remaining == limit - used
         assert captured_at.tzinfo is not None
         tomorrow = (captured_at.astimezone(UTC) + timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0
@@ -64,10 +66,12 @@ class OpenRouterProvider(ProviderAccount):
         }
 
     def fetch_raw(self) -> OpenRouterRaw:
+        from usage_limits.config import settings
+
         key = os.environ["OPENROUTER_API_KEY"]
         before = datetime.now(UTC)
         response = requests.get(
-            "https://openrouter.ai/api/v1/key",
+            settings.openrouter.key_endpoint,
             headers={"Authorization": f"Bearer {key}"},
             timeout=30,
         )

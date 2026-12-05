@@ -1,10 +1,17 @@
 """OpenRouter daily quota parser and policy-window regressions."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import os
+import secrets
+import subprocess
+import sys
+from pathlib import Path
 from typing import cast
 
 import pytest
+import requests
+
+from tests.http_replay import Exchange, replay
 
 from usage_limits.providers.openrouter import (
     OpenRouterKeyResponse,
@@ -16,25 +23,68 @@ CAPTURED_AT = datetime(2026, 11, 15, 17, 30, tzinfo=UTC)
 RESET_AT = datetime(2026, 11, 16, tzinfo=UTC)
 
 
-def test_provider_reported_daily_limit() -> None:
-    """Published GET /api/v1/key capture reduced to its quota fields.
+def _run_openrouter(home: Path, origin: str, check: str, token: str | None) -> None:
+    config = home / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(f'[openrouter]\nkey_endpoint = "{origin}/api/v1/key"\n')
+    env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    if token is not None:
+        env["OPENROUTER_API_KEY"] = token
+    subprocess.run(
+        [sys.executable, "-c", f"from tests.test_openrouter import {check}; {check}()"],
+        env=env,
+        check=True,
+        timeout=20,
+    )
 
-    Source: https://www.teamday.ai/blog/openrouter-free-model-limits-2026
+
+def _assert_captured_daily_limit() -> None:
+    provider = OpenRouterProvider()
+    raw = provider.fetch_raw()
+    (row,) = provider.to_rows(raw)
+    tomorrow = (datetime.now(UTC) + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    assert (row.identifier, row.pct_used, row.reset_at) == (
+        "OpenRouter free-model daily policy (16/50; 34 left)",
+        32,
+        tomorrow,
+    )
+    assert not row.is_exhausted
+    assert provider.metadata(raw, [row])["remaining"] == 34
+    assert provider.availability([row]) == []
+
+
+def test_provider_reported_daily_limit(tmp_path: Path) -> None:
+    """Published authenticated GET /api/v1/key capture of the daily quota fields.
+
+    https://www.mikaeels.com/blog/get-started-with-adk-openrouter-free-models
     """
-    payload: OpenRouterKeyResponse = {
+    payload = {
         "data": {
-            "free_model_daily_requests": {"used": 20, "limit": 50, "remaining": 30}
+            "free_model_daily_requests": {"used": 16, "limit": 50, "remaining": 34}
         }
     }
-    provider = OpenRouterProvider()
-    raw = provider.parse_key_response(payload, CAPTURED_AT)
-    (row,) = provider.to_rows(raw)
-    assert row.identifier == "OpenRouter free-model daily policy (20/50; 30 left)"
-    assert row.pct_used == 40
-    assert row.reset_at == RESET_AT
-    assert not row.is_exhausted
-    assert provider.metadata(raw, [row])["remaining"] == 30
-    assert provider.availability([row]) == []
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/api/v1/key", 200, payload)) as (origin, received):
+        _run_openrouter(tmp_path, origin, "_assert_captured_daily_limit", token)
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
+
+
+def _assert_http_401() -> None:
+    with pytest.raises(requests.HTTPError) as error:
+        OpenRouterProvider().fetch_raw()
+    assert error.value.response is not None
+    assert error.value.response.status_code == 401
+
+
+def test_openrouter_propagates_http_401(tmp_path: Path) -> None:
+    """Actual unauthenticated /api/v1/key response captured December 5, 2026."""
+    payload = {"error": {"message": "No cookie auth credentials found", "code": 401}}
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/api/v1/key", 401, payload)) as (origin, received):
+        _run_openrouter(tmp_path, origin, "_assert_http_401", token)
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
 
 
 @pytest.mark.parametrize(
@@ -113,14 +163,14 @@ def test_invalid_limit_fails() -> None:
         )
 
 
-def test_missing_credentials_fails() -> None:
-    key = os.environ.pop("OPENROUTER_API_KEY", None)
-    try:
-        with pytest.raises(KeyError):
-            OpenRouterProvider().fetch_raw()
-    finally:
-        if key is not None:
-            os.environ["OPENROUTER_API_KEY"] = key
+def _assert_missing_credentials() -> None:
+    with pytest.raises(KeyError):
+        OpenRouterProvider().fetch_raw()
+
+
+def test_missing_credentials_fails(tmp_path: Path) -> None:
+    with replay() as (origin, _):
+        _run_openrouter(tmp_path, origin, "_assert_missing_credentials", None)
 
 
 @pytest.mark.live

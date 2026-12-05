@@ -110,6 +110,10 @@ class DeepseekSettings(BaseModel):
     """Maximum prepaid amount (USD). Used to compute pct_used from total_balance."""
 
 
+class OpenRouterSettings(BaseModel):
+    key_endpoint: str = "https://openrouter.ai/api/v1/key"
+
+
 class OpenCodeSettings(BaseModel):
     auth_url: str = "https://opencode.ai/auth"
     zen_api_base: str = "https://opencode.ai/inference/openai/v1"
@@ -164,6 +168,7 @@ class Settings(BaseModel):
     kiro: KiroSettings = KiroSettings()
     ollama: OllamaSettings = OllamaSettings()
     deepseek: DeepseekSettings = DeepseekSettings()
+    openrouter: OpenRouterSettings = OpenRouterSettings()
     opencode: OpenCodeSettings = OpenCodeSettings()
     trae: TraeSettings = TraeSettings()
     freebuff: FreebuffSettings = FreebuffSettings()
