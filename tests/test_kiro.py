@@ -8,13 +8,18 @@ and calls the AWS CodeWhisperer getUsageLimits API.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlencode
 
 import pytest
 
+from tests.http_replay import Exchange, replay
 from usage_limits.providers.kiro import (
     KiroProvider,
     KiroRefreshResponse,
@@ -23,9 +28,16 @@ from usage_limits.providers.kiro import (
 )
 
 
-def test_kiro_captured_exhausted_credits() -> None:
-    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
-    (row,) = KiroProvider().to_rows(cast(KiroUsageResponse, raw))
+def _assert_kiro_captured_exhausted_credits(
+    access_token: str, refresh_token: str, arn: str
+) -> None:
+    provider = KiroProvider()
+    assert provider.get_credentials() == {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "profile_arn": arn,
+    }
+    (row,) = provider.to_rows(provider.fetch_raw())
     assert row.identifier == "Kiro (Credit)"
     assert row.pct_used == 100
     assert row.reset_at == datetime.fromtimestamp(1780272000, tz=UTC)
@@ -78,14 +90,13 @@ def test_kiro_live_api() -> None:
         assert isinstance(row.is_exhausted, bool)
 
 
-def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:
-    """Read the current Kiro CLI schema captured from rack SQLite.
+def _write_current_social_token_schema(db_path: Path) -> tuple[KiroStoredToken, str]:
+    """Create the current Kiro CLI schema captured from rack SQLite.
 
     The token and profile field names are real; secrets and account identifiers
     are replaced. The regression exercises the actual SQLite reader.
     """
-    db_path = tmp_path / "data.sqlite3"
-    token = {
+    token: KiroStoredToken = {
         "access_token": "redacted-access-token",
         "refresh_token": "redacted-refresh-token",
         "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
@@ -107,13 +118,40 @@ def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:
             ("api.codewhisperer.profile", json.dumps(profile)),
         )
 
-    provider = KiroProvider()
-    provider.db_path = db_path
-    credentials = provider.get_credentials()
-    assert credentials["access_token"] == token["access_token"]
-    assert credentials["refresh_token"] == token["refresh_token"]
-    assert credentials["profile_arn"] == profile["arn"]
-    assert provider._read_db() == token
+    return token, profile["arn"]
+
+
+def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
+    """Replay the historical capture introduced in c2af6c9 through SQLite and HTTP."""
+    db_path = tmp_path / "data.sqlite3"
+    token, arn = _write_current_social_token_schema(db_path)
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    query = urlencode(
+        {"origin": "AI_EDITOR", "profileArn": arn, "resourceType": "AGENTIC_REQUEST"}
+    )
+    config = tmp_path / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    with replay(Exchange("GET", f"/getUsageLimits?{query}", 200, raw)) as (
+        origin,
+        received,
+    ):
+        config.write_text(
+            f'[paths]\nkiro_db = "{db_path}"\n[kiro]\nusage_endpoint = "{origin}/getUsageLimits"\n'
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from tests.test_kiro import _assert_kiro_captured_exhausted_credits; _assert_kiro_captured_exhausted_credits(*sys.argv[1:])",
+                token["access_token"],
+                token["refresh_token"],
+                arn,
+            ],
+            env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+            check=True,
+            timeout=20,
+        )
+        assert received[0].headers["Authorization"] == f"Bearer {token['access_token']}"
 
 
 def test_missing_kiro_database_is_not_created(tmp_path: Path) -> None:
