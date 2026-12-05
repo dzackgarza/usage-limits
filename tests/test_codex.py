@@ -6,6 +6,7 @@ rotated OAuth refresh tokens during 401 token refresh.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import urllib.parse
@@ -43,33 +44,6 @@ def test_codex_live_collection_returns_usage_rows_for_configured_accounts() -> N
             assert snapshot.rows == []
             assert len(snapshot.errors) >= 1
             assert snapshot.errors[0].type == "oauthreauthrequirederror"
-
-
-def test_codex_to_rows_parses_wham_windows() -> None:
-    """to_rows produces separate rows for 5h and 7d windows with correct pct_used."""
-    provider = CodexProvider(account_id="test@example.com")
-    raw: WhamUsageResponse = {
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 15.4,
-                "reset_at": 1718712345,
-            },
-            "secondary_window": {
-                "used_percent": 65.6,
-                "reset_at": 1718798765,
-            },
-        }
-    }
-    rows = provider.to_rows(raw)
-
-    assert len(rows) == 2
-    assert rows[0].identifier == "Codex (5h)"
-    assert rows[0].pct_used == 15
-    assert rows[0].reset_at is not None
-
-    assert rows[1].identifier == "Codex (7d)"
-    assert rows[1].pct_used == 66
-    assert rows[1].reset_at is not None
 
 
 def test_codex_saved_resets_from_wham_response() -> None:
@@ -112,53 +86,54 @@ def test_codex_to_rows_handles_missing_secondary_window() -> None:
     assert rows[0].reset_at is None
 
 
-def test_codex_to_rows_parses_wham_windows_prolite() -> None:
-    """to_rows produces a single 7d row for prolite standard model
-    when secondary window is missing.
+def _assert_captured_wham_rows(expected: str) -> None:
+    CredentialStore().save("codex", "test@example.com", _initial_credential())
+    provider = CodexProvider(account_id="test@example.com")
+    rows = provider.to_rows(provider.fetch_raw())
+    assert [
+        [
+            row.identifier,
+            row.pct_used,
+            row.reset_at.isoformat() if row.reset_at else None,
+        ]
+        for row in rows
+    ] == json.loads(expected)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        (
+            "codex-wham-team-202605.json",
+            [
+                ("Codex (5h)", 1, "2026-05-26T16:33:20+00:00"),
+                ("Codex (7d)", 0, "2026-06-02T11:33:20+00:00"),
+            ],
+        ),
+        (
+            "codex-wham-pro-20260929.json",
+            [("Codex (7d)", 42, "2026-10-03T17:01:50+00:00")],
+        ),
+    ],
+    ids=["two-windows", "weekly-only"],
+)
+def test_codex_captured_wham_through_http(
+    tmp_path: Path, fixture: str, expected: list[tuple[str, int, str]]
+) -> None:
+    """Replay public, redacted WHAM excerpts; no account metadata or tokens retained.
+
+    May two-window capture: https://github.com/gubasso/codex-session/blob/develop/docs/wham-usage-api-spec.md#4b-prior-shape-2026-05-verified-live--two-windows
+    September single-window capture: https://github.com/openai/codex/issues/49349
+    Only normalization of the reported windows is asserted, not the actual
+    quota enforcement in the upstream discrepancy report.
     """
-    provider = CodexProvider(account_id="test@example.com")
-    raw: WhamUsageResponse = {
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 2.0,
-                "reset_at": 1784488523,
-                "limit_window_seconds": 604800,
-            },
-            "secondary_window": None,
-        }
-    }
-    rows = provider.to_rows(raw)
-
-    assert len(rows) == 1
-    assert rows[0].identifier == "Codex (7d)"
-    assert rows[0].pct_used == 2
-
-
-def test_codex_to_rows_handles_null_additional_rate_limits() -> None:
-    """to_rows accepts the live WHAM shape where no extra model bucket is null."""
-    provider = CodexProvider(account_id="test@example.com")
-    raw: WhamUsageResponse = {
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 41.0,
-                "reset_at": 1782715196,
-                "limit_window_seconds": 18000,
-                "reset_after_seconds": 15200,
-            },
-            "secondary_window": {
-                "used_percent": 29.0,
-                "reset_at": 1783295537,
-                "limit_window_seconds": 604800,
-                "reset_after_seconds": 595541,
-            },
-        },
-        "additional_rate_limits": None,
-    }
-
-    rows = provider.to_rows(raw)
-
-    assert [row.identifier for row in rows] == ["Codex (5h)", "Codex (7d)"]
-    assert [row.pct_used for row in rows] == [41, 29]
+    payload = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text())
+    with replay(Exchange("GET", "/usage", 200, payload)) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        run_in_home(
+            tmp_path, __name__, "_assert_captured_wham_rows", json.dumps(expected)
+        )
+        assert received[0].headers["Authorization"] == "Bearer old_access"
 
 
 def test_codex_to_rows_includes_additional_spark_bucket() -> None:
@@ -196,11 +171,12 @@ def test_codex_to_rows_includes_additional_spark_bucket() -> None:
     }
     rows = provider.to_rows(raw)
 
-    assert len(rows) == 4
-    assert rows[2].identifier == "Codex Spark (5d)"
-    assert rows[2].pct_used == 18
-    assert rows[3].identifier == "Codex Spark (7d)"
-    assert rows[3].pct_used == 5
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
+        ("Codex (5h)", 15, datetime.fromtimestamp(1718712345, UTC)),
+        ("Codex (7d)", 66, datetime.fromtimestamp(1718798765, UTC)),
+        ("Codex Spark (5d)", 18, datetime.fromtimestamp(1718720000, UTC)),
+        ("Codex Spark (7d)", 5, datetime.fromtimestamp(1718798765, UTC)),
+    ]
 
 
 def test_codex_should_anchor_zero_codex_5h_with_weekly_capacity() -> None:
