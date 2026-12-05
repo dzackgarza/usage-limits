@@ -23,14 +23,16 @@ def _deepseek() -> DeepseekProvider:
     return DeepseekProvider()
 
 
-def _run_deepseek(home: Path, origin: str, check: str, token: str | None) -> None:
+def _run_deepseek(
+    home: Path, origin: str, check: str, token: str | None, *args: str
+) -> None:
     config = home / ".config/usage-limits/config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(f'[deepseek]\napi_base = "{origin}"\nmax_amount = 10.0\n')
     env: dict[str, str] = {}
     if token is not None:
         env["DEEPSEEK_API_KEY"] = token
-    run_in_home(home, __name__, check, environment=env)
+    run_in_home(home, __name__, check, *args, environment=env)
 
 
 def _assert_missing_key() -> None:
@@ -66,59 +68,52 @@ def test_deepseek_propagates_http_401(tmp_path: Path) -> None:
         assert received[0].headers["Authorization"] == f"Bearer {token}"
 
 
-def test_to_rows_computes_pct_from_balance_and_max_amount(
-    deepseek: DeepseekProvider,
-) -> None:
-    """With default max_amount=10.0, $8.66 balance → ((10.0 - 8.66)/10) * 100 = 13.4%."""
-    raw: DeepseekBalance = {
-        "is_available": True,
-        "balance_infos": [
-            {
-                "currency": "USD",
-                "total_balance": "8.66",
-                "granted_balance": "0.00",
-                "topped_up_balance": "8.66",
-            }
-        ],
-    }
-    rows = deepseek.to_rows(raw)
-    assert len(rows) == 1
-    row = rows[0]
-    assert "DeepSeek" in row.identifier
-    assert "$10.00" in row.identifier
-    assert row.pct_used == 13
-    assert not row.is_exhausted
-
-
-def _assert_captured_usd_balance() -> None:
+def _assert_captured_usd_balance(balance: str, pct: str) -> None:
     provider = DeepseekProvider()
     raw = provider.fetch_raw()
     (row,) = provider.to_rows(raw)
     assert (row.identifier, row.pct_used, row.reset_at) == (
         "DeepSeek ($10.00)",
-        100,
+        int(pct),
         None,
     )
-    assert row.is_exhausted
-    assert provider.metadata(raw, [row])["currency"] == "USD"
-    assert provider.metadata(raw, [row])["total_balance"] == "0.00"
+    assert row.is_exhausted == (int(pct) == 100)
+    assert provider.metadata(raw, [row]) == {
+        "available": True,
+        "currency": "USD",
+        "total_balance": balance,
+        "granted_balance": "0.00",
+        "topped_up_balance": balance,
+    }
 
 
-def test_captured_deepseek_wallet_through_http(tmp_path: Path) -> None:
-    """Reported direct upstream capture; the CNY amounts are author-redacted.
+@pytest.mark.parametrize(
+    ("fixture", "balance", "pct"),
+    [
+        ("deepseek-wallets.json", "0.00", "100"),
+        ("deepseek-funded-wallet.json", "8.76", "12"),
+    ],
+)
+def test_captured_deepseek_wallet_through_http(
+    tmp_path: Path, fixture: str, balance: str, pct: str
+) -> None:
+    """Replay the reported upstream capture and published funded API example.
 
     https://github.com/QuantumNous/new-api/issues/7916 (October 20, 2026).
     Preserve the redaction: this provider reports the configured USD budget,
     not the account's aggregate purchasing power across currencies. Replay the
     captured wallets in reverse order to verify currency-based selection.
+    The funded response is the full sample published in
+    https://github.com/robinebers/openusage/issues/569 (June 9, 2026).
+    Its author calls it a sample API response, not explicitly a live capture.
     """
-    raw = json.loads(
-        (Path(__file__).parent / "fixtures/deepseek-wallets.json").read_text()
-    )
+    raw = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text())
     raw["balance_infos"].reverse()
     token = secrets.token_hex(16)
     with replay(Exchange("GET", "/user/balance", 200, raw)) as (origin, received):
-        _run_deepseek(tmp_path, origin, "_assert_captured_usd_balance", token)
+        _run_deepseek(
+            tmp_path, origin, "_assert_captured_usd_balance", token, balance, pct
+        )
         assert received[0].headers["Authorization"] == f"Bearer {token}"
 
 
@@ -184,35 +179,6 @@ def test_missing_usd_balance_fails(
     """CNY example comes from https://api-docs.deepseek.com/api/get-user-balance/."""
     with pytest.raises(ValueError):
         deepseek.to_rows({"is_available": True, "balance_infos": balances})
-
-
-def test_usd_balance_is_selected_by_currency(deepseek: DeepseekProvider) -> None:
-    """The documented response supports both CNY and USD balances."""
-    raw: DeepseekBalance = {
-        "is_available": True,
-        "balance_infos": [
-            {
-                "currency": "CNY",
-                "total_balance": "110.00",
-                "granted_balance": "10.00",
-                "topped_up_balance": "100.00",
-            },
-            {
-                "currency": "USD",
-                "total_balance": "8.66",
-                "granted_balance": "0.00",
-                "topped_up_balance": "8.66",
-            },
-        ],
-    }
-    (row,) = deepseek.to_rows(raw)
-    assert (row.identifier, row.pct_used, row.reset_at) == (
-        "DeepSeek ($10.00)",
-        13,
-        None,
-    )
-    assert deepseek.metadata(raw, [row])["currency"] == "USD"
-    assert deepseek.metadata(raw, [row])["total_balance"] == "8.66"
 
 
 @pytest.mark.live
