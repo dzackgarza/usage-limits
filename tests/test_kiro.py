@@ -15,6 +15,7 @@ from typing import cast
 from urllib.parse import urlencode
 
 import pytest
+import requests
 
 from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.kiro import (
@@ -110,18 +111,12 @@ def test_kiro_live_api() -> None:
     assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == expected
 
 
-def _write_current_social_token_schema(db_path: Path) -> tuple[KiroStoredToken, str]:
+def _write_current_social_token_schema(db_path: Path, token: KiroStoredToken) -> str:
     """Create the current Kiro CLI schema captured from rack SQLite.
 
     The token and profile field names are real; secrets and account identifiers
     are replaced. The regression exercises the actual SQLite reader.
     """
-    token: KiroStoredToken = {
-        "access_token": "redacted-access-token",
-        "refresh_token": "redacted-refresh-token",
-        "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-        "region": "us-east-1",
-    }
     profile = {
         "arn": "arn:aws:codewhisperer:us-east-1:123456789012:profile/example",
         "profileName": "example",
@@ -138,13 +133,19 @@ def _write_current_social_token_schema(db_path: Path) -> tuple[KiroStoredToken, 
             ("api.codewhisperer.profile", json.dumps(profile)),
         )
 
-    return token, profile["arn"]
+    return profile["arn"]
 
 
 def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
     """Replay the historical capture introduced in c2af6c9 through SQLite and HTTP."""
     db_path = tmp_path / "data.sqlite3"
-    token, arn = _write_current_social_token_schema(db_path)
+    token: KiroStoredToken = {
+        "access_token": "redacted-access-token",
+        "refresh_token": "redacted-refresh-token",
+        "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+        "region": "us-east-1",
+    }
+    arn = _write_current_social_token_schema(db_path, token)
     raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
     query = urlencode(
         {"origin": "AI_EDITOR", "profileArn": arn, "resourceType": "AGENTIC_REQUEST"}
@@ -179,8 +180,34 @@ def test_missing_kiro_database_is_not_created(tmp_path: Path) -> None:
     assert not provider.db_path.exists()
 
 
-def test_kiro_refresh_persists_rotated_refresh_token(tmp_path) -> None:
-    """A refresh must replace both tokens in Kiro CLI's credential record."""
+def _assert_kiro_refresh_through_http(status: str, arn: str) -> None:
+    provider = KiroProvider()
+    if status == "401":
+        with pytest.raises(requests.HTTPError) as failure:
+            provider.get_credentials()
+        assert failure.value.response is not None
+        assert failure.value.response.status_code == 401
+        assert failure.value.response.json() == {"message": "Bad credentials"}
+        return
+    expected = {
+        "access_token": "new-access-token",
+        "refresh_token": "rotated-refresh-token",
+        "profile_arn": arn,
+    }
+    assert provider.get_credentials() == expected
+    assert KiroProvider().get_credentials() == expected
+
+
+@pytest.mark.parametrize("status", [200, 401])
+def test_kiro_refresh_persists_rotated_refresh_token(
+    tmp_path: Path, status: int
+) -> None:
+    """Exercise refresh through the real credential reader and HTTP boundary.
+
+    The 401 body was captured from the actual endpoint on 2026-12-05.
+    Success uses the reported response schema with replacement credentials:
+    https://github.com/1070920013wh/kiro-gateway/blob/ecd840851900973175063e7adfc770704abd7b10/docs/token-refresh-format-update.md
+    """
     db_path = tmp_path / "data.sqlite3"
     original = KiroStoredToken(
         access_token="expired-access-token",
@@ -188,23 +215,33 @@ def test_kiro_refresh_persists_rotated_refresh_token(tmp_path) -> None:
         provider="Google",
         expires_at="2026-10-26T00:00:00Z",
     )
-    refreshed = KiroRefreshResponse(
-        accessToken="new-access-token",
-        refreshToken="rotated-refresh-token",
-        expiresIn=3600,
-        profileArn="arn:aws:codewhisperer:us-east-1:699475941385:profile/example",
+    arn = _write_current_social_token_schema(db_path, original)
+    payload = (
+        {
+            "accessToken": "new-access-token",
+            "refreshToken": "rotated-refresh-token",
+            "expiresIn": 3600,
+            "profileArn": arn,
+        }
+        if status == 200
+        else {"message": "Bad credentials"}
     )
-
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        conn.execute(
-            "INSERT INTO auth_kv (key, value) VALUES (?, ?)",
-            ("kirocli:social:token", json.dumps(original)),
+    config = tmp_path / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    before = datetime.now(UTC)
+    with replay(Exchange("POST", "/refreshToken", status, payload)) as (
+        origin,
+        received,
+    ):
+        config.write_text(
+            f'[paths]\nkiro_db = "{db_path}"\n[kiro]\nrefresh_endpoint = "{origin}/refreshToken"\n'
         )
-
-    provider = KiroProvider()
-    provider.db_path = db_path
-    provider._persist_refreshed_token(original, refreshed)
+        run_in_home(
+            tmp_path, __name__, "_assert_kiro_refresh_through_http", str(status), arn
+        )
+        assert json.loads(received[0].body) == {
+            "refreshToken": original["refresh_token"]
+        }
 
     with sqlite3.connect(db_path) as conn:
         row = conn.execute(
@@ -212,9 +249,21 @@ def test_kiro_refresh_persists_rotated_refresh_token(tmp_path) -> None:
         ).fetchone()
     assert row is not None
     stored = cast(KiroStoredToken, json.loads(row[0]))
-    assert stored["access_token"] == "new-access-token"
-    assert stored["refresh_token"] == "rotated-refresh-token"
-    assert stored["provider"] == "Google"
+    if status == 401:
+        assert stored == original
+    else:
+        expires_at = datetime.fromisoformat(stored["expires_at"])
+        assert (
+            before + timedelta(hours=1)
+            <= expires_at
+            <= datetime.now(UTC) + timedelta(hours=1)
+        )
+        assert stored == {
+            **original,
+            "access_token": "new-access-token",
+            "refresh_token": "rotated-refresh-token",
+            "expires_at": stored["expires_at"],
+        }
 
 
 @pytest.mark.parametrize("database_exists", [False, True])
