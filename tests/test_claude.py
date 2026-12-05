@@ -7,20 +7,32 @@ Uses a captured real API response to exercise the
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+import secrets
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from usage_limits.providers.claude import ClaudeProvider, ClaudeUsageResponse
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.auth.store import CredentialStore
+from usage_limits.providers.claude import ClaudeProvider, ClaudeUsageResponse
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
-def test_claude_to_rows_with_captured_fixture() -> None:
+def _assert_captured_usage(token: str) -> None:
+    CredentialStore().save(
+        "claude",
+        "default",
+        {
+            "access_token": token,
+            "refresh_token": secrets.token_hex(16),
+            "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            "email": "default",
+        },
+    )
     provider = ClaudeProvider()
-    raw = json.loads((FIXTURE_DIR / "claude_response.json").read_text())
+    raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
     assert len(rows) == 3
@@ -44,6 +56,21 @@ def test_claude_to_rows_with_captured_fixture() -> None:
     assert spend.pct_used == 100
     assert spend.is_exhausted is True
     assert spend.reset_at == datetime(2026, 11, 5, 7, 59, 0, tzinfo=UTC)
+
+
+def test_claude_captured_usage_through_http(tmp_path: Path) -> None:
+    payload = json.loads((FIXTURE_DIR / "claude_response.json").read_text())
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/usage?cedar_ember=1", 200, payload)) as (
+        origin,
+        received,
+    ):
+        config = tmp_path / ".config/usage-limits/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(f'[claude]\napi_url = "{origin}/usage"\n')
+        run_in_home(tmp_path, __name__, "_assert_captured_usage", token)
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
+        assert received[0].headers["anthropic-beta"] == "oauth-2025-04-20"
 
 
 def test_claude_to_rows_empty_limits() -> None:
@@ -108,24 +135,6 @@ def test_claude_live_usage_includes_reset_inventory() -> None:
     raw = ClaudeProvider().fetch_raw()
 
     assert raw["cedar_ember"] is not None
-
-
-def test_claude_uses_its_own_oauth_credential(tmp_path: Path) -> None:
-    store = CredentialStore(tmp_path)
-    store.save(
-        "claude",
-        "default",
-        {
-            "access_token": "stored-access-token",
-            "refresh_token": "stored-refresh-token",
-            "expires_at": "2026-11-01T00:00:00+00:00",
-            "email": "default",
-        },
-    )
-    provider = ClaudeProvider()
-    provider.store = store
-
-    assert provider.get_credentials()["access_token"] == "stored-access-token"
 
 
 def test_claude_missing_credentials(tmp_path: Path) -> None:

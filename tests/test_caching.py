@@ -16,38 +16,14 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 import requests
 
-from usage_limits.base import ProviderAccount
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.providers.claude import ClaudeProvider
-from usage_limits.table import UsageRow
 
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-class AccountScopedCacheProvider(ProviderAccount):
-    slug = "account-scoped-cache"
-    name = "Account Scoped Cache"
-    state_dir = "account_scoped_cache_test"
-
-    def provider_name(self) -> str:
-        return self.name
-
-    def fetch_raw(self) -> dict[str, str]:
-        return {"account": self.account_id}
-
-    def to_rows(self, raw: Any) -> list[UsageRow]:
-        return []
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        return False
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        return None
 
 
 @pytest.mark.live
@@ -72,8 +48,8 @@ def test_cache_file_is_created_after_successful_fetch(tmp_path: Path) -> None:
 
 def test_account_providers_do_not_share_fetch_cache_files(tmp_path: Path) -> None:
     """Separate accounts must not overwrite or corrupt each other's fetch cache."""
-    first = AccountScopedCacheProvider(account_id="first@example.com")
-    second = AccountScopedCacheProvider(account_id="second@example.com")
+    first = AntigravityAccount(account_id="first@example.com")
+    second = AntigravityAccount(account_id="second@example.com")
     first._state_path = second._state_path = tmp_path
 
     first_cache = first._get_cache_path()
@@ -81,8 +57,14 @@ def test_account_providers_do_not_share_fetch_cache_files(tmp_path: Path) -> Non
     first_cache.unlink(missing_ok=True)
     second_cache.unlink(missing_ok=True)
 
-    first._write_cache({"account": first.account_id})
-    second._write_cache({"account": second.account_id})
+    pooled = json.loads(
+        (FIXTURES / "antigravity-quota-summary-pooled.json").read_text()
+    )
+    permodel = json.loads(
+        (FIXTURES / "antigravity-quota-summary-permodel.json").read_text()
+    )
+    first._write_cache(pooled)
+    second._write_cache(permodel)
 
     first_result = first._read_cache(ignore_ttl=True)
     second_result = second._read_cache(ignore_ttl=True)
@@ -92,8 +74,19 @@ def test_account_providers_do_not_share_fetch_cache_files(tmp_path: Path) -> Non
     assert second_result is not None
     first_raw, _ = first_result
     second_raw, _ = second_result
-    assert first_raw == {"account": "first@example.com"}
-    assert second_raw == {"account": "second@example.com"}
+    assert first_raw == pooled
+    assert second_raw == permodel
+    assert {row.identifier for row in first.to_rows(first_raw)} == {
+        "Gemini Models (Weekly)",
+        "Gemini Models (5h)",
+        "Claude and GPT models (Weekly)",
+        "Claude and GPT models (5h)",
+    }
+    assert {row.identifier for row in second.to_rows(second_raw)} == {
+        bucket["displayName"]
+        for group in permodel["groups"]
+        for bucket in group["buckets"]
+    }
 
 
 @pytest.mark.live
