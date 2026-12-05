@@ -535,7 +535,7 @@ def test_codex_cli_preserves_sibling_accounts_when_credential_is_corrupt(
     """Discovery must not read a malformed credential before account fan-out."""
     store = CredentialStore(tmp_path / ".config/usage-limits/credentials")
     store.save("codex", "broken@example.invalid", _initial_credential())
-    store._credential_path("codex", "broken@example.invalid").write_text("{")
+    (store.root_dir / "codex/broken@example.invalid.json").write_text("{")
     store.save(
         "codex",
         "working@example.invalid",
@@ -570,6 +570,7 @@ def test_codex_cli_preserves_sibling_accounts_when_credential_is_corrupt(
             capture_output=True,
             text=True,
             timeout=20,
+            check=False,
         )
         assert result.returncode == 0, result.stderr
         snapshots = {s["account"]: s for s in json.loads(result.stdout)["providers"]}

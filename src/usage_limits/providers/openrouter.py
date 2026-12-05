@@ -9,6 +9,7 @@ from typing import TypedDict, cast
 import requests
 
 from usage_limits.base import ProviderAccount
+from usage_limits.config import get_settings
 from usage_limits.table import ModelAvailability, UsageRow
 
 
@@ -48,11 +49,11 @@ class OpenRouterProvider(ProviderAccount):
         used = quota["used"]
         limit = quota["limit"]
         remaining = quota["remaining"]
-        if type(used) is not int or used < 0:
+        if isinstance(used, bool) or not isinstance(used, int) or used < 0:
             raise AssertionError(f"Invalid OpenRouter used counter: {used!r}")
-        if type(limit) is not int or limit <= 0:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
             raise AssertionError(f"Invalid OpenRouter daily limit: {limit!r}")
-        if type(remaining) is not int:
+        if isinstance(remaining, bool) or not isinstance(remaining, int):
             raise AssertionError(f"Invalid OpenRouter remaining counter: {remaining!r}")
         if (remaining <= 0) != (used >= limit) or (
             used < limit and remaining != limit - used
@@ -71,12 +72,10 @@ class OpenRouterProvider(ProviderAccount):
         }
 
     def fetch_raw(self) -> OpenRouterRaw:
-        from usage_limits.config import settings
-
         key = os.environ["OPENROUTER_API_KEY"]
         before = datetime.now(UTC)
         response = requests.get(
-            settings.openrouter.key_endpoint,
+            get_settings().openrouter.key_endpoint,
             headers={"Authorization": f"Bearer {key}"},
             timeout=30,
         )

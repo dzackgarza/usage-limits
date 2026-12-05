@@ -36,23 +36,24 @@ def _assert_captured_daily_limit() -> None:
         hour=0, minute=0, second=0, microsecond=0
     )
     assert (row.identifier, row.pct_used, row.reset_at) == (
-        "OpenRouter free-model daily policy (16/50; 34 left)",
-        32,
+        "OpenRouter free-model daily policy (91/1000; 909 left)",
+        9,
         tomorrow,
     )
     assert not row.is_exhausted
-    assert provider.metadata(raw, [row])["remaining"] == 34
+    assert provider.metadata(raw, [row])["remaining"] == 909
     assert provider.availability([row]) == []
 
 
 def test_provider_reported_daily_limit(tmp_path: Path) -> None:
-    """Published authenticated GET /api/v1/key capture of the daily quota fields.
+    """Authenticated GET /api/v1/key capture, 2026-12-05T17:16:21Z.
 
-    https://www.mikaeels.com/blog/get-started-with-adk-openrouter-free-models
+    Only the quota object read by the provider is retained; credentials and
+    other account metadata are omitted.
     """
     payload = {
         "data": {
-            "free_model_daily_requests": {"used": 16, "limit": 50, "remaining": 34}
+            "free_model_daily_requests": {"used": 91, "limit": 1000, "remaining": 909}
         }
     }
     token = secrets.token_hex(16)
@@ -126,7 +127,9 @@ def _assert_invalid_daily_quota() -> None:
 def test_inconsistent_remaining_count_fails(tmp_path: Path, optimize: str) -> None:
     """A corrupt version of the captured counter must fail even under python -O."""
     payload = {
-        "data": {"free_model_daily_requests": {"used": 16, "limit": 50, "remaining": 3}}
+        "data": {
+            "free_model_daily_requests": {"used": 91, "limit": 1000, "remaining": 3}
+        }
     }
     token = secrets.token_hex(16)
     with replay(Exchange("GET", "/api/v1/key", 200, payload)) as (origin, received):
