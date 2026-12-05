@@ -23,10 +23,11 @@ def run_in_home(
     environment: dict[str, str] | None = None,
 ) -> None:
     """Execute a test assertion with fresh settings and no ambient credentials."""
+    root = Path(__file__).resolve().parents[1]
     env = {
         "HOME": str(home),
         "PATH": os.environ["PATH"],
-        "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        "PYTHONPATH": str(root / "src"),
     }
     if environment is not None:
         env.update(environment)
@@ -39,6 +40,7 @@ def run_in_home(
             function,
             *args,
         ],
+        cwd=root,
         env=env,
         check=True,
         timeout=20,
@@ -101,8 +103,10 @@ def replay(*exchanges: Exchange) -> Iterator[tuple[str, list[Request]]]:
         thread.start()
         try:
             yield f"http://127.0.0.1:{server.server_port}", received
-            assert not pending, f"Missing HTTP exchanges: {pending}"
-            assert len(received) == len(exchanges)
+            if pending:
+                raise AssertionError(f"Missing HTTP exchanges: {pending}")
+            if len(received) != len(exchanges):
+                raise AssertionError("Unexpected HTTP exchanges")
         finally:
             server.shutdown()
             thread.join()

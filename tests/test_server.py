@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-
-from tests.http_replay import run_in_home
 from google.protobuf.json_format import MessageToDict
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
+
+from tests.http_replay import run_in_home
 
 
 def _exercise_sink() -> None:

@@ -87,7 +87,11 @@ print(json.dumps(flow.login()))
 """,
                 origin,
             ],
-            env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+            env={
+                "HOME": str(tmp_path),
+                "PATH": os.environ["PATH"],
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+            },
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -109,6 +113,7 @@ print(json.dumps(flow.login()))
                     params={"state": state, "code": "auth_code_123"},
                     timeout=5,
                 )
+                resp.raise_for_status()
                 assert resp.status_code == 200
                 stdout, stderr = process.communicate(timeout=10)
                 if valid_state:

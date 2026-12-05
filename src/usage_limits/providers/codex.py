@@ -14,16 +14,16 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
-if TYPE_CHECKING:
-    from usage_limits.auth.oauth import LocalhostBrowserFlow, OAuthReauthRequiredError
-    from usage_limits.auth.store import CredentialStore, StoredCredential
-
 import requests
 
 from usage_limits.base import ProviderAccount
 from usage_limits.config import get_settings
 from usage_limits.contracts import SavedResets
 from usage_limits.table import UsageRow
+
+if TYPE_CHECKING:
+    from usage_limits.auth.oauth import LocalhostBrowserFlow, OAuthReauthRequiredError
+    from usage_limits.auth.store import CredentialStore, StoredCredential
 
 CODEX_USAGE_URL = "https://chatgpt.com/settings/usage"
 
