@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import time
 import urllib.parse
 from datetime import UTC, datetime
@@ -321,7 +323,7 @@ def _run_isolated(home: Path, function: str) -> None:
 
 def _configure_replay(home: Path, origin: str) -> None:
     config = home / ".config/usage-limits/config.toml"
-    config.parent.mkdir(parents=True)
+    config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
         f'[codex]\napi_url = "{origin}/usage"\noauth_token_endpoint = "{origin}/token"\n'
     )
@@ -525,3 +527,71 @@ def _test_codex_resolve_accounts_returns_empty_without_store() -> None:
 )
 def test_codex_resolve_accounts_in_isolated_home(tmp_path: Path, function: str) -> None:
     _run_isolated(tmp_path, function)
+
+
+def test_codex_cli_preserves_sibling_accounts_when_credential_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    """Discovery must not read a malformed credential before account fan-out."""
+    store = CredentialStore(tmp_path / ".config/usage-limits/credentials")
+    store.save("codex", "broken@example.invalid", _initial_credential())
+    store._credential_path("codex", "broken@example.invalid").write_text("{")
+    store.save(
+        "codex",
+        "working@example.invalid",
+        {
+            **_initial_credential(),
+            "email": "working@example.invalid",
+        },
+    )
+    store.save(
+        "codex",
+        "reauth@example.invalid",
+        {
+            **_initial_credential(),
+            "email": "reauth@example.invalid",
+            "requires_reauth": True,
+            "reauth_status_code": 401,
+            "reauth_error_code": "refresh_token_invalidated",
+        },
+    )
+    payload = json.loads(
+        (Path(__file__).parent / "fixtures/codex-wham-pro-20260929.json").read_text()
+    )
+    with replay(Exchange("GET", "/usage", 200, payload)) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        result = subprocess.run(
+            [sys.executable, "-m", "usage_limits", "--provider", "codex", "--json"],
+            env={
+                "HOME": str(tmp_path),
+                "PATH": os.environ["PATH"],
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+            },
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert result.returncode == 0, result.stderr
+        snapshots = {s["account"]: s for s in json.loads(result.stdout)["providers"]}
+        assert set(snapshots) == {
+            "broken@example.invalid",
+            "working@example.invalid",
+            "reauth@example.invalid",
+        }
+        working = snapshots["working@example.invalid"]
+        assert working["status"] == "ok"
+        assert working["errors"] == []
+        assert [
+            (r["identifier"], r["pct_used"], r["reset_at"]) for r in working["rows"]
+        ] == [
+            ("Codex (7d)", 42, "2026-10-03T17:01:50Z"),
+        ]
+        for account, error_type in [
+            ("broken@example.invalid", "jsondecodeerror"),
+            ("reauth@example.invalid", "oauthreauthrequirederror"),
+        ]:
+            failed = snapshots[account]
+            assert failed["status"] == "error"
+            assert failed["rows"] == []
+            assert [error["type"] for error in failed["errors"]] == [error_type]
+        assert received[0].headers["Authorization"] == "Bearer old_access"
