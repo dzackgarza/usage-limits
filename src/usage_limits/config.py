@@ -72,6 +72,7 @@ class ClaudeSettings(BaseModel):
 
 class CodexSettings(BaseModel):
     api_url: str = "https://chatgpt.com/backend-api/wham/usage"
+    oauth_token_endpoint: str = "https://auth.openai.com/oauth/token"
 
 
 class ChatGPTProSettings(BaseModel):
@@ -107,6 +108,10 @@ class DeepseekSettings(BaseModel):
     balance_endpoint: str = "/user/balance"
     max_amount: float = 10.0
     """Maximum prepaid amount (USD). Used to compute pct_used from total_balance."""
+
+
+class OpenRouterSettings(BaseModel):
+    key_endpoint: str = "https://openrouter.ai/api/v1/key"
 
 
 class OpenCodeSettings(BaseModel):
@@ -163,6 +168,7 @@ class Settings(BaseModel):
     kiro: KiroSettings = KiroSettings()
     ollama: OllamaSettings = OllamaSettings()
     deepseek: DeepseekSettings = DeepseekSettings()
+    openrouter: OpenRouterSettings = OpenRouterSettings()
     opencode: OpenCodeSettings = OpenCodeSettings()
     trae: TraeSettings = TraeSettings()
     freebuff: FreebuffSettings = FreebuffSettings()

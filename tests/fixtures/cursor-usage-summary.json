@@ -1,0 +1,14 @@
+{
+  "billingCycleEnd": "2026-09-18T08:09:13.000Z",
+  "membershipType": "pro",
+  "individualUsage": {
+    "plan": {
+      "used": 1516,
+      "limit": 2000
+    },
+    "onDemand": {
+      "used": 0,
+      "limit": null
+    }
+  }
+}

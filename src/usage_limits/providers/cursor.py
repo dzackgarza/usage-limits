@@ -91,8 +91,8 @@ class CursorProvider(ProviderAccount):
         access_token = self.get_access_token()
 
         jwt_payload = access_token.split(".")[1]
-        jwt_payload += "=" * (4 - len(jwt_payload) % 4)
-        decoded = json.loads(base64.b64decode(jwt_payload))
+        jwt_payload += "=" * (-len(jwt_payload) % 4)
+        decoded = json.loads(base64.urlsafe_b64decode(jwt_payload))
         sub = decoded["sub"]
         user_id = sub.split("|")[-1] if "|" in sub else sub
 

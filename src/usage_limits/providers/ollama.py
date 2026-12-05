@@ -98,6 +98,8 @@ class OllamaProvider(ProviderAccount):
                 )
             )
 
+        if not rows:
+            raise ValueError("Ollama settings page contains no usage meters")
         return rows
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:

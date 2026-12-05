@@ -18,10 +18,32 @@ import pytest
 
 from usage_limits.auth.store import CredentialStore
 from usage_limits.base import ProviderAccount
+from usage_limits.providers.agy_secret import AgySecretPoolAccount
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.registry import collect_all
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
+
+@pytest.mark.parametrize("account_class", [AntigravityAccount, AgySecretPoolAccount])
+@pytest.mark.parametrize("remaining", [-0.01, 1.01, True])
+def test_invalid_quota_fraction_is_not_clamped_to_real_usage(
+    account_class: type[AntigravityAccount], remaining: float | bool
+) -> None:
+    raw = json.loads(
+        (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
+    )
+    raw["groups"][0]["buckets"][0]["remainingFraction"] = remaining
+    with pytest.raises(ValueError):
+        account_class("test@example.com").to_rows(raw)
+
+
+@pytest.mark.parametrize("account_class", [AntigravityAccount, AgySecretPoolAccount])
+def test_empty_quota_inventory_is_not_a_successful_report(
+    account_class: type[AntigravityAccount],
+) -> None:
+    with pytest.raises(ValueError):
+        account_class("test@example.com").to_rows({"groups": []})
 
 
 def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:

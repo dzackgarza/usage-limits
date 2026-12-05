@@ -43,7 +43,6 @@ dev = [
     "types-requests>=2.32",
     "types-protobuf>=5.29",
     "httpx>=0.28.1",
-    "responses>=0.25",
 ]
 
 [project.scripts]

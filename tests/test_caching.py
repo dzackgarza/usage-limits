@@ -11,43 +11,24 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from urllib.parse import quote
 
 import pytest
 import requests
+from pydantic import JsonValue
 
-from usage_limits.base import ProviderAccount
+from tests.http_replay import Exchange, replay, run_in_home
+from usage_limits.auth.store import CredentialStore
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.providers.claude import ClaudeProvider
-from usage_limits.table import UsageRow
 
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-class AccountScopedCacheProvider(ProviderAccount):
-    slug = "account-scoped-cache"
-    name = "Account Scoped Cache"
-    state_dir = "account_scoped_cache_test"
-
-    def provider_name(self) -> str:
-        return self.name
-
-    def fetch_raw(self) -> dict[str, str]:
-        return {"account": self.account_id}
-
-    def to_rows(self, raw: Any) -> list[UsageRow]:
-        return []
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        return False
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        return None
 
 
 @pytest.mark.live
@@ -70,30 +51,112 @@ def test_cache_file_is_created_after_successful_fetch(tmp_path: Path) -> None:
     assert cache_path.exists(), f"Cache file missing at {cache_path}"
 
 
+def _collect_antigravity_accounts(first_id: str, second_id: str) -> None:
+    store = CredentialStore()
+    for account in (first_id, second_id):
+        store.save(
+            "antigravity",
+            account,
+            {
+                "access_token": secrets.token_hex(16),
+                "refresh_token": secrets.token_hex(16),
+                "expires_at": None,
+                "email": account,
+            },
+        )
+    first, second = AntigravityAccount(first_id), AntigravityAccount(second_id)
+    first_snap, second_snap = first.collect_snapshot(), second.collect_snapshot()
+    first_cache = (
+        Path.home()
+        / ".local/state/antigravity_usage"
+        / quote(first_id, safe="")
+        / "_fetch_cache.json"
+    )
+    assert json.loads(first_cache.read_text())["raw"] == json.loads(
+        (FIXTURES / "antigravity-quota-summary-pooled.json").read_text()
+    )
+    assert first_snap.account == first_id and second_snap.account == second_id
+    assert {row.identifier: row.pct_used for row in first_snap.rows} == {
+        "Gemini Models (Weekly)": 0,
+        "Gemini Models (5h)": 0,
+        "Claude and GPT models (Weekly)": 100,
+        "Claude and GPT models (5h)": 100,
+    }
+    assert {row.identifier: row.pct_used for row in second_snap.rows} == {
+        "Gemini 3.5 Flash (Medium)": 0,
+        "Gemini 3.5 Flash (High)": 0,
+        "Gemini 3.5 Flash (Low)": 0,
+        "Gemini 3.1 Pro (Low)": 0,
+        "Gemini 3.1 Pro (High)": 0,
+        "Claude Sonnet 4.6 (Thinking)": 0,
+        "Claude Opus 4.6 (Thinking)": 0,
+        "GPT-OSS 120B (Medium)": 0,
+    }
+    with pytest.raises(requests.HTTPError) as exc:
+        first.collect_snapshot()
+    assert exc.value.response.status_code == 401
+    assert json.loads(first_cache.read_text())["error_message"] == str(exc.value)
+
+
+def _antigravity_exchanges(
+    project: str, token: str, status: int, payload: JsonValue
+) -> tuple[Exchange, ...]:
+    return (
+        Exchange("POST", "/token", 200, {"access_token": token, "expires_in": 3600}),
+        Exchange(
+            "POST",
+            "/v1internal:loadCodeAssist",
+            200,
+            {"cloudaicompanionProject": project},
+        ),
+        Exchange("POST", "/v1internal:retrieveUserQuotaSummary", status, payload),
+    )
+
+
 def test_account_providers_do_not_share_fetch_cache_files(tmp_path: Path) -> None:
-    """Separate accounts must not overwrite or corrupt each other's fetch cache."""
-    first = AccountScopedCacheProvider(account_id="first@example.com")
-    second = AccountScopedCacheProvider(account_id="second@example.com")
-    first._state_path = second._state_path = tmp_path
-
-    first_cache = first._get_cache_path()
-    second_cache = second._get_cache_path()
-    first_cache.unlink(missing_ok=True)
-    second_cache.unlink(missing_ok=True)
-
-    first._write_cache({"account": first.account_id})
-    second._write_cache({"account": second.account_id})
-
-    first_result = first._read_cache(ignore_ttl=True)
-    second_result = second._read_cache(ignore_ttl=True)
-
-    assert first_cache != second_cache
-    assert first_result is not None
-    assert second_result is not None
-    first_raw, _ = first_result
-    second_raw, _ = second_result
-    assert first_raw == {"account": "first@example.com"}
-    assert second_raw == {"account": "second@example.com"}
+    """Real credential, quota and cache paths isolate even a failed account fetch."""
+    first_id, second_id = "first@example.test", "second@example.test"
+    pooled = json.loads(
+        (FIXTURES / "antigravity-quota-summary-pooled.json").read_text()
+    )
+    permodel = json.loads(
+        (FIXTURES / "antigravity-quota-summary-permodel.json").read_text()
+    )
+    first_token, second_token = secrets.token_hex(16), secrets.token_hex(16)
+    with replay(
+        *_antigravity_exchanges("first-project", first_token, 200, pooled),
+        *_antigravity_exchanges("second-project", second_token, 200, permodel),
+        *_antigravity_exchanges("first-project", first_token, 401, {}),
+    ) as (origin, received):
+        config = tmp_path / ".config/usage-limits/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            f'[antigravity]\ncloudcode_base_url = "{origin}"\noauth_token_endpoint = "{origin}/token"\n'
+        )
+        run_in_home(
+            tmp_path, __name__, "_collect_antigravity_accounts", first_id, second_id
+        )
+        assert [json.loads(received[i].body) for i in (2, 5, 8)] == [
+            {"project": "first-project"},
+            {"project": "second-project"},
+            {"project": "first-project"},
+        ]
+        assert [received[i].headers["Authorization"] for i in (2, 5, 8)] == [
+            f"Bearer {first_token}",
+            f"Bearer {second_token}",
+            f"Bearer {first_token}",
+        ]
+    cache_dir = tmp_path / ".local/state/antigravity_usage"
+    first = json.loads(
+        (cache_dir / quote(first_id, safe="") / "_fetch_cache.json").read_text()
+    )
+    second = json.loads(
+        (cache_dir / quote(second_id, safe="") / "_fetch_cache.json").read_text()
+    )
+    assert first["raw"] is None and first["error_type"] == "HTTPError"
+    assert first["error_status_code"] == 401
+    assert second["raw"] == permodel
+    assert "error_type" not in second
 
 
 @pytest.mark.live
@@ -222,45 +285,3 @@ def test_fresh_cache_hit_within_ttl(tmp_path: Path) -> None:
         ("Claude (API Spend $250)", 100),
     ]
     assert snap["saved_resets"]["available_count"] == 0
-
-
-def test_write_cache_error_persists_error_type(tmp_path: Path) -> None:
-    """``_write_cache_error`` must write a cache entry with error metadata."""
-    provider = ClaudeProvider()
-    provider._state_path = tmp_path
-    cache_path = provider._get_cache_path()
-    cache_path.unlink(missing_ok=True)
-
-    error = requests.HTTPError("test fetch failure")
-    provider._write_cache_error(error)
-
-    assert cache_path.exists(), f"No error cache written at {cache_path}"
-    data = json.loads(cache_path.read_text())
-    assert data["error_type"] == "HTTPError"
-    assert data["error_message"] == "test fetch failure"
-
-
-def test_write_cache_error_wipes_raw_data(tmp_path: Path) -> None:
-    """``_write_cache_error`` must overwrite existing raw data with null.
-
-    A prior successful fetch left raw data in the cache.  An error write
-    must discard it so the cache only contains an error — no stale data
-    to accidentally serve.
-    """
-    provider = ClaudeProvider()
-    provider._state_path = tmp_path
-    cache_path = provider._get_cache_path()
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-
-    fixture = json.loads(FIXTURES.joinpath("claude_response.json").read_text())
-    cached_dt = datetime.now(UTC) - timedelta(minutes=10)
-    cache_path.write_text(
-        json.dumps({"raw": fixture, "last_updated": cached_dt.isoformat()})
-    )
-
-    error = requests.HTTPError("test fetch failure")
-    provider._write_cache_error(error)
-
-    data = json.loads(cache_path.read_text())
-    assert data["raw"] is None, "raw data should be wiped by error write"
-    assert data["error_type"] == "HTTPError"

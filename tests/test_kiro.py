@@ -12,14 +12,62 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlencode
 
 import pytest
 
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.kiro import (
     KiroProvider,
     KiroRefreshResponse,
     KiroStoredToken,
+    KiroUsageResponse,
 )
+
+
+def _assert_kiro_captured_exhausted_credits(
+    access_token: str, refresh_token: str, arn: str
+) -> None:
+    provider = KiroProvider()
+    assert provider.get_credentials() == {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "profile_arn": arn,
+    }
+    (row,) = provider.to_rows(provider.fetch_raw())
+    assert row.identifier == "Kiro (Credit)"
+    assert row.pct_used == 100
+    assert row.reset_at == datetime.fromtimestamp(1780272000, tz=UTC)
+    assert row.is_exhausted
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_kiro_rejects_nonpositive_credit_allowance(limit: int) -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    raw["usageBreakdownList"][0]["usageLimit"] = limit
+    with pytest.raises(ValueError):
+        KiroProvider().to_rows(cast(KiroUsageResponse, raw))
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_kiro_rejects_nonpositive_active_bonus_allowance(limit: int) -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    trial = raw["usageBreakdownList"][0]["freeTrialInfo"]
+    trial["freeTrialStatus"] = "ACTIVE"
+    trial["usageLimit"] = limit
+    with pytest.raises(ValueError):
+        KiroProvider().to_rows(cast(KiroUsageResponse, raw))
+
+
+@pytest.mark.parametrize("missing", ["empty", "noncredit"])
+def test_kiro_rejects_missing_credit_meter(missing: str) -> None:
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    if missing == "empty":
+        raw["usageBreakdownList"] = []
+    else:
+        raw["usageBreakdownList"][0]["resourceType"] = "UNKNOWN"
+    with pytest.raises(ValueError):
+        KiroProvider().to_rows(cast(KiroUsageResponse, raw))
 
 
 @pytest.mark.live
@@ -29,24 +77,46 @@ def test_kiro_live_api() -> None:
     raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
-    assert len(raw["usageBreakdownList"]) >= 1
+    expected = []
+    for meter in raw["usageBreakdownList"]:
+        if meter["resourceType"] != "CREDIT":
+            continue
+        expected.append(
+            (
+                f"Kiro ({meter['displayName']})",
+                max(
+                    0,
+                    min(100, round(100 * meter["currentUsage"] / meter["usageLimit"])),
+                ),
+                datetime.fromtimestamp(meter["nextDateReset"], tz=UTC),
+            )
+        )
+        trial = meter["freeTrialInfo"]
+        if trial and trial["freeTrialStatus"] != "EXPIRED":
+            expected.append(
+                (
+                    f"Kiro Bonus ({meter['displayName']})",
+                    max(
+                        0,
+                        min(
+                            100,
+                            round(100 * trial["currentUsage"] / trial["usageLimit"]),
+                        ),
+                    ),
+                    datetime.fromtimestamp(trial["freeTrialExpiry"], tz=UTC),
+                )
+            )
+    assert expected
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == expected
 
-    assert len(rows) >= 1
 
-    for row in rows:
-        assert row.identifier is not None
-        assert row.pct_used >= 0
-        assert isinstance(row.is_exhausted, bool)
-
-
-def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:
-    """Read the current Kiro CLI schema captured from rack SQLite.
+def _write_current_social_token_schema(db_path: Path) -> tuple[KiroStoredToken, str]:
+    """Create the current Kiro CLI schema captured from rack SQLite.
 
     The token and profile field names are real; secrets and account identifiers
     are replaced. The regression exercises the actual SQLite reader.
     """
-    db_path = tmp_path / "data.sqlite3"
-    token = {
+    token: KiroStoredToken = {
         "access_token": "redacted-access-token",
         "refresh_token": "redacted-refresh-token",
         "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
@@ -68,13 +138,35 @@ def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:
             ("api.codewhisperer.profile", json.dumps(profile)),
         )
 
-    provider = KiroProvider()
-    provider.db_path = db_path
-    credentials = provider.get_credentials()
-    assert credentials["access_token"] == token["access_token"]
-    assert credentials["refresh_token"] == token["refresh_token"]
-    assert credentials["profile_arn"] == profile["arn"]
-    assert provider._read_db() == token
+    return token, profile["arn"]
+
+
+def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
+    """Replay the historical capture introduced in c2af6c9 through SQLite and HTTP."""
+    db_path = tmp_path / "data.sqlite3"
+    token, arn = _write_current_social_token_schema(db_path)
+    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    query = urlencode(
+        {"origin": "AI_EDITOR", "profileArn": arn, "resourceType": "AGENTIC_REQUEST"}
+    )
+    config = tmp_path / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    with replay(Exchange("GET", f"/getUsageLimits?{query}", 200, raw)) as (
+        origin,
+        received,
+    ):
+        config.write_text(
+            f'[paths]\nkiro_db = "{db_path}"\n[kiro]\nusage_endpoint = "{origin}/getUsageLimits"\n'
+        )
+        run_in_home(
+            tmp_path,
+            __name__,
+            "_assert_kiro_captured_exhausted_credits",
+            token["access_token"],
+            token["refresh_token"],
+            arn,
+        )
+        assert received[0].headers["Authorization"] == f"Bearer {token['access_token']}"
 
 
 def test_missing_kiro_database_is_not_created(tmp_path: Path) -> None:
