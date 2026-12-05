@@ -77,6 +77,23 @@ def test_daily_policy_boundaries(
     assert provider.availability([row]) == []
 
 
+def test_inconsistent_remaining_count_fails() -> None:
+    """A positive remaining count must agree with used and limit."""
+    with pytest.raises(AssertionError):
+        OpenRouterProvider.parse_key_response(
+            {
+                "data": {
+                    "free_model_daily_requests": {
+                        "used": 16,
+                        "limit": 50,
+                        "remaining": 3,
+                    }
+                }
+            },
+            CAPTURED_AT,
+        )
+
+
 def test_missing_quota_data_fails() -> None:
     with pytest.raises(KeyError):
         OpenRouterProvider.parse_key_response(
