@@ -8,6 +8,7 @@ and calls the AWS CodeWhisperer getUsageLimits API.
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,6 @@ import requests
 from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.kiro import (
     KiroProvider,
-    KiroRefreshResponse,
     KiroStoredToken,
     KiroUsageResponse,
 )
@@ -266,61 +266,69 @@ def test_kiro_refresh_persists_rotated_refresh_token(
         }
 
 
-@pytest.mark.parametrize("database_exists", [False, True])
-def test_kiro_refresh_rejects_disappeared_credentials(
-    tmp_path: Path, database_exists: bool
-) -> None:
-    provider = KiroProvider()
-    provider.db_path = tmp_path / "data.sqlite3"
-    if database_exists:
-        with sqlite3.connect(provider.db_path) as conn:
-            conn.execute(
-                "CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-            )
-    original = KiroStoredToken(
-        access_token="expired-access-token",
-        refresh_token="consumed-refresh-token",
-        expires_at="2026-10-26T00:00:00Z",
-    )
-    refreshed = KiroRefreshResponse(
-        accessToken="new-access-token",
-        refreshToken="rotated-refresh-token",
-        expiresIn=3600,
-        profileArn="arn:aws:codewhisperer:us-east-1:699475941385:profile/example",
-    )
-    expected = FileNotFoundError if database_exists else sqlite3.OperationalError
+def _assert_kiro_refresh_conflict(change: str) -> None:
+    expected = {
+        "database_removed": sqlite3.OperationalError,
+        "credential_removed": FileNotFoundError,
+        "new_login": RuntimeError,
+    }[change]
     with pytest.raises(expected):
-        provider._persist_refreshed_token(original, refreshed)
-    assert provider.db_path.exists() == database_exists
+        KiroProvider().get_credentials()
 
 
-def test_kiro_refresh_preserves_newer_login(tmp_path: Path) -> None:
-    """A delayed refresh must not overwrite credentials replaced by Kiro CLI."""
-    provider = KiroProvider()
-    provider.db_path = tmp_path / "data.sqlite3"
+@pytest.mark.parametrize(
+    "change", ["database_removed", "credential_removed", "new_login"]
+)
+def test_kiro_refresh_preserves_concurrent_credential_changes(
+    tmp_path: Path, change: str
+) -> None:
+    db_path = tmp_path / "data.sqlite3"
     original = KiroStoredToken(
-        access_token="expired-access-token",
-        refresh_token="consumed-refresh-token",
+        access_token=secrets.token_hex(16),
+        refresh_token=secrets.token_hex(16),
         expires_at="2026-10-26T00:00:00Z",
     )
     newer = KiroStoredToken(
-        access_token="new-login-access-token",
-        refresh_token="new-login-refresh-token",
-        expires_at="2026-12-02T00:00:00Z",
+        access_token=secrets.token_hex(16),
+        refresh_token=secrets.token_hex(16),
+        expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat(),
     )
-    refreshed = KiroRefreshResponse(
-        accessToken="delayed-access-token",
-        refreshToken="delayed-refresh-token",
-        expiresIn=3600,
-        profileArn="arn:aws:codewhisperer:us-east-1:699475941385:profile/example",
-    )
-    with sqlite3.connect(provider.db_path) as conn:
-        conn.execute("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        conn.execute(
-            "INSERT INTO auth_kv VALUES (?, ?)",
-            ("kirocli:social:token", json.dumps(newer)),
-        )
+    arn = _write_current_social_token_schema(db_path, original)
 
-    with pytest.raises(RuntimeError):
-        provider._persist_refreshed_token(original, refreshed)
-    assert provider._read_db() == newer
+    def change_credentials() -> None:
+        if change == "database_removed":
+            db_path.unlink()
+            return
+        with sqlite3.connect(db_path) as conn:
+            if change == "credential_removed":
+                conn.execute("DELETE FROM auth_kv")
+            else:
+                conn.execute("UPDATE auth_kv SET value = ?", (json.dumps(newer),))
+
+    payload = {
+        "accessToken": secrets.token_hex(16),
+        "refreshToken": secrets.token_hex(16),
+        "expiresIn": 3600,
+        "profileArn": arn,
+    }
+    config = tmp_path / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    with replay(
+        Exchange("POST", "/refreshToken", 200, payload, change_credentials)
+    ) as (origin, received):
+        config.write_text(
+            f'[paths]\nkiro_db = "{db_path}"\n[kiro]\nrefresh_endpoint = "{origin}/refreshToken"\n'
+        )
+        run_in_home(tmp_path, __name__, "_assert_kiro_refresh_conflict", change)
+        assert json.loads(received[0].body) == {
+            "refreshToken": original["refresh_token"]
+        }
+
+    if change == "database_removed":
+        assert not db_path.exists()
+    else:
+        with sqlite3.connect(db_path) as conn:
+            rows = conn.execute("SELECT value FROM auth_kv").fetchall()
+        assert [json.loads(row[0]) for row in rows] == (
+            [newer] if change == "new_login" else []
+        )

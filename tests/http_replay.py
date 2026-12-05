@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,6 +53,7 @@ class Exchange:
     path: str
     status: int
     payload: JsonValue
+    before_response: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,8 @@ def replay(*exchanges: Exchange) -> Iterator[tuple[str, list[Request]]]:
                 self.send_error(500, "Unexpected HTTP request")
                 return
             exchange = pending.popleft()
+            if exchange.before_response is not None:
+                exchange.before_response()
             payload = json.dumps(exchange.payload).encode()
             self.send_response(exchange.status)
             self.send_header("Content-Type", "application/json")
