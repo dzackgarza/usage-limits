@@ -74,7 +74,7 @@ def test_login_wizard_invokes_real_gum_and_routes_correctly() -> None:
                             try:
                                 parsed = urllib.parse.urlparse(line.strip())
                                 query = urllib.parse.parse_qs(parsed.query)
-                                if "redirect_uri" in query:
+                                if "redirect_uri" in query and "state" in query:
                                     redirect_uri = query["redirect_uri"][0]
                                     redirect_parts = urllib.parse.urlparse(redirect_uri)
                                     if redirect_parts.port:
@@ -90,7 +90,11 @@ def test_login_wizard_invokes_real_gum_and_routes_correctly() -> None:
                             callback_path = "/oauth2callback"
 
                         requests.get(
-                            f"http://127.0.0.1:{port}{callback_path}?error=access_denied",
+                            f"http://127.0.0.1:{port}{callback_path}",
+                            params={
+                                "error": "access_denied",
+                                "state": query["state"][0],
+                            },
                             timeout=5,
                         )
 

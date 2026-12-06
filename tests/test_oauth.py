@@ -194,34 +194,44 @@ def test_login_real_callback_and_pkce(tmp_path: Path, callback_path: str) -> Non
             _assert_code_exchange(received[0].body, query, code)
 
 
-@pytest.mark.parametrize("callback", ["wrong_state", "missing_state", "missing_code"])
+@pytest.mark.parametrize(
+    ("callback", "denied"),
+    [
+        ("wrong_state", False),
+        ("missing_state", False),
+        ("missing_code", False),
+        ("wrong_state", True),
+        ("missing_state", True),
+        ("valid_state", True),
+    ],
+)
 def test_login_rejects_invalid_callbacks_without_exchange(
-    tmp_path: Path, callback: str
+    tmp_path: Path, callback: str, denied: bool
 ) -> None:
     code = secrets.token_hex(16)
     with replay() as (origin, received):
         with _login_process(tmp_path, origin, "/oauth2callback") as process:
             query = _callback_parameters(_authorization_url(process), "/oauth2callback")
-            params = {"state": query["state"][0], "code": code}
+            params = {"state": query["state"][0]}
+            if denied:
+                params["error"] = "access_denied"
+            elif callback != "missing_code":
+                params["code"] = code
             if callback == "wrong_state":
                 params["state"] = "wrong-state"
             elif callback == "missing_state":
                 del params["state"]
-            else:
-                del params["code"]
             resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
             assert resp.status_code == 200
             _, stderr = process.communicate(timeout=10)
-            expected = (
-                "No code received" if callback == "missing_code" else "Invalid state"
-            )
+            expected, error = {
+                "missing_code": ("No code received", b"No code or error received"),
+                "wrong_state": ("Invalid state", b"Invalid state parameter"),
+                "missing_state": ("Invalid state", b"Invalid state parameter"),
+                "valid_state": ("Authentication Failed", b"access_denied"),
+            }[callback]
             assert expected in resp.text
             assert process.returncode != 0
-            error = (
-                b"No code or error received"
-                if callback == "missing_code"
-                else b"Invalid state parameter"
-            )
             assert error in stderr
             assert received == []
 
@@ -261,7 +271,9 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai(tmp_path: Path) -
             assert "authorize_hydra_invalid_request" not in resp.text
             assert resp.status_code == 200
             callback = requests.get(
-                query["redirect_uri"][0], params={"error": "access_denied"}, timeout=5
+                query["redirect_uri"][0],
+                params={"error": "access_denied", "state": query["state"][0]},
+                timeout=5,
             )
             callback.raise_for_status()
             assert "Authentication Failed" in callback.text
