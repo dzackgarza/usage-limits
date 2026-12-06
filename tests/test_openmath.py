@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -16,19 +16,45 @@ from usage_limits.providers.openmath import OpenMathProvider, OpenMathUsageRespo
 FIXTURE = Path(__file__).parent / "fixtures" / "openmath_usage.json"
 
 
-def _assert_captured_usage() -> None:
+def _assert_captured_usage(expected: str) -> None:
     provider = OpenMathProvider()
     rows = provider.to_rows(provider.fetch_raw())
 
-    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
-        ("OpenMath (5h)", 24, datetime(2026, 11, 3, 21, 22, 48, tzinfo=UTC)),
-        ("OpenMath (7d)", 92, datetime(2026, 11, 10, 6, 22, 45, tzinfo=UTC)),
-    ]
+    assert [
+        [
+            row.identifier,
+            row.pct_used,
+            row.reset_at.isoformat() if row.reset_at else None,
+        ]
+        for row in rows
+    ] == json.loads(expected)
 
 
-def test_openmath_captured_response_normalizes_usage(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        (
+            "openmath_usage.json",
+            [
+                ("OpenMath (5h)", 24, "2026-11-03T21:22:48+00:00"),
+                ("OpenMath (7d)", 92, "2026-11-10T06:22:45+00:00"),
+            ],
+        ),
+        (
+            "openmath_usage_20261206.json",
+            [
+                ("OpenMath (5h)", 0, None),
+                ("OpenMath (7d)", 100, "2026-12-12T06:15:03+00:00"),
+            ],
+        ),
+    ],
+)
+def test_openmath_captured_response_normalizes_usage(
+    tmp_path: Path, fixture: str, expected: list[tuple[str, int, str | None]]
+) -> None:
+    """Authenticated org_model_usage captures from November 3 and December 6, 2026."""
     token = secrets.token_hex(16)
-    raw = json.loads(FIXTURE.read_text())
+    raw = json.loads(FIXTURE.with_name(fixture).read_text())
     orgs = {"orgs": [{"id": "team-example", "name": "Example"}]}
     with replay(
         Exchange("POST", "/v1/orgs", 200, orgs),
@@ -44,6 +70,7 @@ def test_openmath_captured_response_normalizes_usage(tmp_path: Path) -> None:
             tmp_path,
             __name__,
             "_assert_captured_usage",
+            json.dumps(expected),
             environment={"OPENMATH_SESSION_TOKEN": token},
         )
         assert [request.headers["authorization"] for request in received] == [
@@ -78,35 +105,6 @@ def test_openmath_missing_spend_fails_instead_of_reporting_zero() -> None:
 
     with pytest.raises(KeyError):
         OpenMathProvider().to_rows(cast(OpenMathUsageResponse, raw))
-
-
-def test_openmath_inactive_windows_have_no_reset_time() -> None:
-    raw = cast(
-        OpenMathUsageResponse,
-        {
-            "windows": [
-                {
-                    "window": "5h",
-                    "limit_usd": 250.0,
-                    "spent_usd": 0.0,
-                    "resets_at": None,
-                },
-                {
-                    "window": "week",
-                    "limit_usd": 250.0,
-                    "spent_usd": 0.0,
-                    "resets_at": None,
-                },
-            ]
-        },
-    )
-
-    rows = OpenMathProvider().to_rows(raw)
-
-    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
-        ("OpenMath (5h)", 0, None),
-        ("OpenMath (7d)", 0, None),
-    ]
 
 
 @pytest.mark.parametrize("indices", [[], [0], [1], [0, 0], [0, 1, 1]])

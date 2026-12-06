@@ -1,0 +1,16 @@
+{
+  "windows": [
+    {
+      "limit_usd": 500,
+      "resets_at": null,
+      "spent_usd": 0,
+      "window": "5h"
+    },
+    {
+      "limit_usd": 500,
+      "resets_at": "2026-12-12T06:15:03Z",
+      "spent_usd": 501.78895964,
+      "window": "week"
+    }
+  ]
+}
