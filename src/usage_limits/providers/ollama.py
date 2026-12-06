@@ -98,8 +98,13 @@ class OllamaProvider(ProviderAccount):
                 )
             )
 
-        if not rows:
-            raise ValueError("Ollama settings page contains no usage meters")
+        if len(rows) != 2 or {row.identifier for row in rows} != {
+            "Ollama (5h)",
+            "Ollama (7d)",
+        }:
+            raise ValueError(
+                "Ollama settings page must contain both legacy usage meters"
+            )
         return rows
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
