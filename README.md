@@ -61,7 +61,7 @@ field in `usage-limits providers list --json` is false.
 | DeepSeek | API key + balance query | Set `DEEPSEEK_API_KEY` environment variable |
 | Freebuff | CLI profile / credential store | Log in through the Freebuff CLI; install Bun for keychain-backed profiles |
 | Kiro | SQLite | Have Kiro CLI installed and logged in |
-| Ollama Cloud | Cookie scrape | Visit ollama.com and log in via Chromium |
+| Ollama Cloud | Balance API | Set `OLLAMA_API_KEY` environment variable |
 | OpenCode Go | Cookie scrape | Visit opencode.ai and log in via Chromium |
 | OpenCode Zen | API probe | Nothing — pings a free endpoint, no auth needed |
 | OpenMath | OpenMath session | Run `usage-limits login openmath` |
@@ -204,12 +204,10 @@ Queries the DeepSeek `/user/balance` endpoint for prepaid account balance.
 
 ### Ollama Cloud
 
-Scrapes the Ollama subscription page using a Chromium session cookie extracted via `browser_cookie3`.
+Reads the [official balance API](https://docs.ollama.com/api/balance). The included monthly credit allowance or legacy session and weekly limits determine quota percentages; purchased credits are separate snapshot metadata, never part of the quota denominator.
 
-- **Setup**: Visit [ollama.com](https://ollama.com) in Chromium and log in.
-  The session cookie must be present — the tool does not open a browser for you.
-
-- **No local file to configure**: the cookie is read from the Chromium cookie store.
+- **Setup**: Set `OLLAMA_API_KEY` to an existing Ollama Cloud API key. Missing credentials or HTTP errors fail explicitly.
+- **Legacy settings page**: If your account still displays session and weekly meters, select `source = "settings"` under `[ollama]` in `~/.config/usage-limits/config.toml` to use the existing Chromium cookie path. The API is the default; there is no automatic fallback.
 
 ### OpenCode Go
 

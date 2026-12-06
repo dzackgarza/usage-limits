@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -100,6 +100,8 @@ class KiroSettings(BaseModel):
 
 
 class OllamaSettings(BaseModel):
+    source: Literal["api", "settings"] = "api"
+    balance_url: str = "https://ollama.com/api/balance"
     settings_url: str = "https://ollama.com/settings"
 
 

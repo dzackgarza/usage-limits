@@ -8,12 +8,17 @@ https://github.com/ontech7/ollama-usage/blob/4ea4c7095a3771b78e751c76f90c76dd077
 
 from __future__ import annotations
 
+import json
+import secrets
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+import requests
 from bs4 import BeautifulSoup
+from pydantic import JsonValue
 
+from tests.http_replay import Exchange, replay, run_in_home
 from usage_limits.providers.ollama import OllamaProvider
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
@@ -106,11 +111,58 @@ def test_ollama_rejects_naive_reset_timestamp() -> None:
         ),
     ],
 )
-def test_ollama_balance_contract(raw: dict, expected: list) -> None:
+def test_ollama_balance_contract(
+    tmp_path: Path, raw: JsonValue, expected: list[tuple[str, int, str]]
+) -> None:
     """Official examples (not account captures): https://docs.ollama.com/api/balance."""
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/api/balance", 200, raw)) as (origin, received):
+        _run_balance(tmp_path, origin, "_assert_balance", token, json.dumps(expected))
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
+
+
+def _run_balance(
+    home: Path, origin: str, check: str, token: str | None, *args: str
+) -> None:
+    config = home / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(f'[ollama]\nbalance_url = "{origin}/api/balance"\n')
+    env = {} if token is None else {"OLLAMA_API_KEY": token}
+    run_in_home(home, __name__, check, *args, environment=env)
+
+
+def _assert_balance(expected: str) -> None:
     provider = OllamaProvider()
-    rows = provider.to_rows({"balance": raw})
+    raw = provider.fetch_raw()
+    rows = provider.to_rows(raw)
     assert [
-        (r.identifier, r.pct_used, r.reset_at.isoformat()) for r in rows
-    ] == expected
-    assert provider.metadata({"balance": raw}, rows)["purchased_balance_usd"] == 25
+        [r.identifier, r.pct_used, r.reset_at.isoformat()] for r in rows
+    ] == json.loads(expected)
+    assert provider.metadata(raw, rows)["purchased_balance_usd"] == 25
+
+
+def _assert_missing_key() -> None:
+    with pytest.raises(KeyError):
+        OllamaProvider().fetch_raw()
+
+
+def test_ollama_missing_key(tmp_path: Path) -> None:
+    with replay() as (origin, _):
+        _run_balance(tmp_path, origin, "_assert_missing_key", None)
+
+
+def _assert_unauthorized() -> None:
+    with pytest.raises(requests.HTTPError) as error:
+        OllamaProvider().fetch_raw()
+    assert error.value.response is not None
+    assert error.value.response.status_code == 401
+
+
+def test_ollama_unauthorized(tmp_path: Path) -> None:
+    """Unauthenticated live response captured December 7, 2026."""
+    token = secrets.token_hex(16)
+    with replay(
+        Exchange("GET", "/api/balance", 401, {"error": "invalid credentials"})
+    ) as (origin, received):
+        _run_balance(tmp_path, origin, "_assert_unauthorized", token)
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
