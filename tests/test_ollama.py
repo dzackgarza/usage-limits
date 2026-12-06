@@ -66,3 +66,51 @@ def test_ollama_rejects_naive_reset_timestamp() -> None:
     html = html.replace("2026-08-04T09:00:00Z", "2026-08-04T09:00:00")
     with pytest.raises(ValueError):
         OllamaProvider().to_rows({"html": html})
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            {
+                "included": {
+                    "balance_usd": 72.5,
+                    "allowance_usd": 100,
+                    "period": {
+                        "from": "2026-09-15T09:30:00Z",
+                        "until": "2026-10-15T09:30:00Z",
+                    },
+                },
+                "purchased": {"balance_usd": 25},
+            },
+            [("Ollama (monthly credits)", 28, "2026-10-15T09:30:00+00:00")],
+        ),
+        (
+            {
+                "included": {
+                    "session": {
+                        "remaining_percent": 75,
+                        "resets_at": "2026-10-01T07:00:00Z",
+                    },
+                    "weekly": {
+                        "remaining_percent": 40,
+                        "resets_at": "2026-10-05T00:00:00Z",
+                    },
+                },
+                "purchased": {"balance_usd": 25},
+            },
+            [
+                ("Ollama (5h)", 25, "2026-10-01T07:00:00+00:00"),
+                ("Ollama (7d)", 60, "2026-10-05T00:00:00+00:00"),
+            ],
+        ),
+    ],
+)
+def test_ollama_balance_contract(raw: dict, expected: list) -> None:
+    """Official examples (not account captures): https://docs.ollama.com/api/balance."""
+    provider = OllamaProvider()
+    rows = provider.to_rows({"balance": raw})
+    assert [
+        (r.identifier, r.pct_used, r.reset_at.isoformat()) for r in rows
+    ] == expected
+    assert provider.metadata({"balance": raw}, rows)["purchased_balance_usd"] == 25
