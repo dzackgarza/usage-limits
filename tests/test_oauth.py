@@ -2,8 +2,10 @@ import base64
 import hashlib
 import json
 import os
+import select
 import subprocess
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -148,68 +150,63 @@ print(json.dumps(flow.login()))
 
 
 @pytest.mark.live
-def test_codex_authorize_url_resolves_correctly_on_live_openai() -> None:
-    from usage_limits.auth.oauth import LocalhostBrowserFlow
-
-    flow = LocalhostBrowserFlow(
-        client_id="app_EMoamEEZ73f0CkXaXp7hrann",
-        client_secret=None,
-        scopes=[
-            "openid",
-            "profile",
-            "email",
-            "offline_access",
-            "api.connectors.read",
-            "api.connectors.invoke",
-        ],
-        auth_url="https://auth.openai.com/oauth/authorize",
-        token_url="https://auth.openai.com/oauth/token",
-        use_pkce=True,
-        extra_params={
-            "id_token_add_organizations": "true",
-            "codex_cli_simplified_flow": "true",
-            "originator": "codex_vscode",
+def test_codex_authorize_url_resolves_correctly_on_live_openai(tmp_path: Path) -> None:
+    """Validate the URL emitted by the real CLI, not a reconstruction in the test."""
+    root = Path(__file__).resolve().parents[1]
+    with subprocess.Popen(
+        [sys.executable, "-m", "usage_limits", "login", "codex"],
+        cwd=root,
+        env={
+            "HOME": str(tmp_path),
+            "PATH": os.environ["PATH"],
+            "PYTHONPATH": str(root / "src"),
+            "BROWSER": "true",
         },
-        port=1455,
-        callback_path="/auth/callback",
-        access_type=None,
-        prompt=None,
-        redirect_host="localhost",
-    )
-
-    port = flow.port
-    redirect_host = flow.redirect_host
-    redirect_uri = f"http://{redirect_host}:{port}{flow.callback_path}"
-
-    params = {
-        "response_type": "code",
-        "client_id": flow.client_id,
-        "redirect_uri": redirect_uri,
-        "scope": " ".join(flow.scopes),
-        "state": "test_state",
-    }
-    if flow.access_type is not None:
-        params["access_type"] = flow.access_type
-    if flow.prompt is not None:
-        params["prompt"] = flow.prompt
-    params.update(flow.extra_params)
-    if flow.use_pkce:
-        params["code_challenge"] = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWBuGJSstw-cM"
-        params["code_challenge_method"] = "S256"
-
-    url_parts = list(urllib.parse.urlparse(flow.auth_url))
-    query = urllib.parse.parse_qsl(url_parts[4])
-    query.extend(params.items())
-    url_parts[4] = urllib.parse.urlencode(query)
-    auth_url = urllib.parse.urlunparse(url_parts)
-
-    resp = requests.get(auth_url, timeout=10)
-    assert resp.headers.get("cf-mitigated") != "challenge", (
-        "Cloudflare challenge prevented validation of the live authorization URL"
-    )
-    assert "error" not in resp.url
-    assert "authorize_hydra_invalid_request" not in resp.text
-    assert resp.status_code == 200
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            assert process.stderr is not None
+            deadline = time.monotonic() + 10
+            output = b""
+            prefix = b"Please open this URL in your browser to authorize:\n"
+            while prefix not in output or b"\n" not in output.split(prefix, 1)[1]:
+                remaining = deadline - time.monotonic()
+                assert remaining > 0, output.decode(errors="replace")
+                ready, _, _ = select.select([process.stderr], [], [], remaining)
+                assert ready, output.decode(errors="replace")
+                chunk = os.read(process.stderr.fileno(), 4096)
+                assert chunk, output.decode(errors="replace")
+                output += chunk
+            auth_url = output.split(prefix, 1)[1].splitlines()[0].decode()
+            parsed = urllib.parse.urlparse(auth_url)
+            assert (parsed.scheme, parsed.netloc, parsed.path) == (
+                "https",
+                "auth.openai.com",
+                "/oauth/authorize",
+            )
+            query = urllib.parse.parse_qs(parsed.query)
+            assert query["redirect_uri"] == ["http://localhost:1455/auth/callback"]
+            assert query["code_challenge_method"] == ["S256"]
+            resp = requests.get(auth_url, timeout=10)
+            assert resp.headers.get("cf-mitigated") != "challenge", (
+                "Cloudflare challenge prevented validation of the live authorization URL"
+            )
+            assert "error" not in resp.url
+            assert "authorize_hydra_invalid_request" not in resp.text
+            assert resp.status_code == 200
+            callback = requests.get(
+                query["redirect_uri"][0], params={"error": "access_denied"}, timeout=5
+            )
+            callback.raise_for_status()
+            assert "Authentication Failed" in callback.text
+            _, stderr = process.communicate(timeout=5)
+            assert process.returncode != 0
+            assert b"access_denied" in stderr
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
 
 def test_refresh_json_error_surfaces_response_body() -> None:
