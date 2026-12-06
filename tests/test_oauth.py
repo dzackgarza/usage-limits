@@ -3,10 +3,12 @@ import hashlib
 import json
 import os
 import select
+import secrets
 import subprocess
 import sys
 import time
 import urllib.parse
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -18,9 +20,12 @@ from usage_limits.auth.oauth import LocalhostBrowserFlow
 
 @pytest.mark.parametrize("rotation", [False, True])
 def test_refresh_exchanges_real_form_and_preserves_rotation(rotation: bool) -> None:
-    payload = {"access_token": "new_access_123", "expires_in": 3600}
+    access = secrets.token_hex(16)
+    rotated = secrets.token_hex(16)
+    previous = secrets.token_hex(16)
+    payload = {"access_token": access, "expires_in": 3600}
     if rotation:
-        payload["refresh_token"] = "new_refresh_123"
+        payload["refresh_token"] = rotated
     with replay(Exchange("POST", "/token", 200, payload)) as (origin, received):
         flow = LocalhostBrowserFlow(
             client_id="test_client",
@@ -29,13 +34,21 @@ def test_refresh_exchanges_real_form_and_preserves_rotation(rotation: bool) -> N
             auth_url=origin + "/authorize",
             token_url=origin + "/token",
         )
-        result = flow.refresh("old_refresh_123")
-        assert result["access_token"] == "new_access_123"
-        assert result["expires_at"] is not None
-        assert result["new_refresh_token"] == ("new_refresh_123" if rotation else None)
+        before = datetime.now(UTC)
+        result = flow.refresh(previous)
+        after = datetime.now(UTC)
+        assert result["access_token"] == access
+        expiry = result["expires_at"]
+        assert expiry is not None
+        assert (
+            before + timedelta(hours=1)
+            <= datetime.fromisoformat(expiry)
+            <= (after + timedelta(hours=1))
+        )
+        assert result["new_refresh_token"] == (rotated if rotation else None)
         assert urllib.parse.parse_qs(received[0].body.decode()) == {
             "grant_type": ["refresh_token"],
-            "refresh_token": ["old_refresh_123"],
+            "refresh_token": [previous],
             "client_id": ["test_client"],
             "client_secret": ["test_secret"],
         }
@@ -52,6 +65,22 @@ def test_refresh_missing_keys_raises_keyerror() -> None:
         )
         with pytest.raises(KeyError):
             flow.refresh("old_refresh_123")
+
+
+def _authorization_url(process: subprocess.Popen[bytes]) -> str:
+    assert process.stderr is not None
+    deadline = time.monotonic() + 10
+    output = b""
+    prefix = b"Please open this URL in your browser to authorize:\n"
+    while prefix not in output or b"\n" not in output.split(prefix, 1)[1]:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, output.decode(errors="replace")
+        ready, _, _ = select.select([process.stderr], [], [], remaining)
+        assert ready, output.decode(errors="replace")
+        chunk = os.read(process.stderr.fileno(), 4096)
+        assert chunk, output.decode(errors="replace")
+        output += chunk
+    return output.split(prefix, 1)[1].splitlines()[0].decode()
 
 
 @pytest.mark.parametrize("valid_state", [True, False])
@@ -96,12 +125,9 @@ print(json.dumps(flow.login()))
             },
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
         ) as process:
             try:
-                assert process.stderr is not None
-                assert "Please open this URL" in process.stderr.readline()
-                url = process.stderr.readline().strip()
+                url = _authorization_url(process)
                 parsed = urllib.parse.urlparse(url)
                 query = urllib.parse.parse_qs(parsed.query)
                 assert parsed.path == "/authorize"
@@ -142,7 +168,7 @@ print(json.dumps(flow.login()))
                 else:
                     assert "Invalid state" in resp.text
                     assert process.returncode != 0
-                    assert "Invalid state parameter" in stderr
+                    assert b"Invalid state parameter" in stderr
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -166,19 +192,7 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai(tmp_path: Path) -
         stderr=subprocess.PIPE,
     ) as process:
         try:
-            assert process.stderr is not None
-            deadline = time.monotonic() + 10
-            output = b""
-            prefix = b"Please open this URL in your browser to authorize:\n"
-            while prefix not in output or b"\n" not in output.split(prefix, 1)[1]:
-                remaining = deadline - time.monotonic()
-                assert remaining > 0, output.decode(errors="replace")
-                ready, _, _ = select.select([process.stderr], [], [], remaining)
-                assert ready, output.decode(errors="replace")
-                chunk = os.read(process.stderr.fileno(), 4096)
-                assert chunk, output.decode(errors="replace")
-                output += chunk
-            auth_url = output.split(prefix, 1)[1].splitlines()[0].decode()
+            auth_url = _authorization_url(process)
             parsed = urllib.parse.urlparse(auth_url)
             assert (parsed.scheme, parsed.netloc, parsed.path) == (
                 "https",
