@@ -49,12 +49,16 @@ class OpenRouterProvider(ProviderAccount):
         used = quota["used"]
         limit = quota["limit"]
         remaining = quota["remaining"]
-        if isinstance(used, bool) or not isinstance(used, int) or used < 0:
-            raise AssertionError(f"Invalid OpenRouter used counter: {used!r}")
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
-            raise AssertionError(f"Invalid OpenRouter daily limit: {limit!r}")
+        if isinstance(used, bool) or not isinstance(used, int):
+            raise TypeError(f"Invalid OpenRouter used counter: {used!r}")
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise TypeError(f"Invalid OpenRouter daily limit: {limit!r}")
         if isinstance(remaining, bool) or not isinstance(remaining, int):
-            raise AssertionError(f"Invalid OpenRouter remaining counter: {remaining!r}")
+            raise TypeError(f"Invalid OpenRouter remaining counter: {remaining!r}")
+        if used < 0:
+            raise AssertionError(f"Invalid OpenRouter used counter: {used!r}")
+        if limit <= 0:
+            raise AssertionError(f"Invalid OpenRouter daily limit: {limit!r}")
         if (remaining <= 0) != (used >= limit) or (
             used < limit and remaining != limit - used
         ):

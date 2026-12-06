@@ -123,6 +123,33 @@ def _assert_invalid_daily_quota() -> None:
         OpenRouterProvider().fetch_raw()
 
 
+def _assert_invalid_counter_type() -> None:
+    with pytest.raises(TypeError):
+        OpenRouterProvider().fetch_raw()
+
+
+@pytest.mark.parametrize("field", ["used", "limit", "remaining"])
+@pytest.mark.parametrize("value", [True, "91", 91.5])
+def test_invalid_counter_type_fails(
+    tmp_path: Path, field: str, value: bool | str | float
+) -> None:
+    """Corrupt the type of one field from the December 5 authenticated capture."""
+    quota: dict[str, int | bool | str | float] = {
+        "used": 91,
+        "limit": 1000,
+        "remaining": 909,
+    }
+    quota[field] = value
+    token = secrets.token_hex(16)
+    with replay(
+        Exchange(
+            "GET", "/api/v1/key", 200, {"data": {"free_model_daily_requests": quota}}
+        )
+    ) as (origin, received):
+        _run_openrouter(tmp_path, origin, "_assert_invalid_counter_type", token)
+        assert received[0].headers["Authorization"] == f"Bearer {token}"
+
+
 @pytest.mark.parametrize("optimize", ["0", "1"])
 def test_inconsistent_remaining_count_fails(tmp_path: Path, optimize: str) -> None:
     """A corrupt version of the captured counter must fail even under python -O."""
