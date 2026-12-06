@@ -52,10 +52,10 @@ def _assert_captured_usage(expected: str) -> None:
 def test_openmath_captured_response_normalizes_usage(
     tmp_path: Path, fixture: str, expected: list[tuple[str, int, str | None]]
 ) -> None:
-    """Authenticated org_model_usage captures from November 3 and December 6, 2026."""
+    """Authenticated usage captures and December 6, 2026 orgs capture (id/name redacted)."""
     token = secrets.token_hex(16)
     raw = json.loads(FIXTURE.with_name(fixture).read_text())
-    orgs = {"orgs": [{"id": "team-example", "name": "Example"}]}
+    orgs = json.loads(FIXTURE.with_name("openmath_orgs_20261206.json").read_text())
     with replay(
         Exchange("POST", "/v1/orgs", 200, orgs),
         Exchange("POST", "/v1/org_model_usage", 200, raw),
