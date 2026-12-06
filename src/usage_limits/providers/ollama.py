@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TypedDict
 
 import requests
@@ -78,6 +78,8 @@ class OllamaProvider(ProviderAccount):
             parts = aria.split()
             name = parts[0]
             percentage = float(parts[2].rstrip("%"))
+            if not 0 <= percentage <= 100:
+                raise ValueError(f"Invalid Ollama usage percentage: {percentage}")
 
             meter_div = track.parent
             assert meter_div is not None
@@ -88,6 +90,9 @@ class OllamaProvider(ProviderAccount):
             if reset_div is not None:
                 data_time = str(reset_div["data-time"])
                 reset_at = datetime.fromisoformat(data_time.replace("Z", "+00:00"))
+                if reset_at.utcoffset() is None:
+                    raise ValueError("Ollama reset timestamp must be timezone-aware")
+                reset_at = reset_at.astimezone(UTC)
 
             window = "5h" if name.lower() == "session" else "7d"
             rows.append(
