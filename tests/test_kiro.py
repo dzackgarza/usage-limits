@@ -180,7 +180,9 @@ def test_missing_kiro_database_is_not_created(tmp_path: Path) -> None:
     assert not provider.db_path.exists()
 
 
-def _assert_kiro_refresh_through_http(status: str, arn: str) -> None:
+def _assert_kiro_refresh_through_http(
+    status: str, arn: str, access: str, refresh: str
+) -> None:
     provider = KiroProvider()
     if status == "401":
         with pytest.raises(requests.HTTPError) as failure:
@@ -190,8 +192,8 @@ def _assert_kiro_refresh_through_http(status: str, arn: str) -> None:
         assert failure.value.response.json() == {"message": "Bad credentials"}
         return
     expected = {
-        "access_token": "new-access-token",
-        "refresh_token": "rotated-refresh-token",
+        "access_token": access,
+        "refresh_token": refresh,
         "profile_arn": arn,
     }
     assert provider.get_credentials() == expected
@@ -210,16 +212,17 @@ def test_kiro_refresh_persists_rotated_refresh_token(
     """
     db_path = tmp_path / "data.sqlite3"
     original = KiroStoredToken(
-        access_token="expired-access-token",
-        refresh_token="consumed-refresh-token",
+        access_token=secrets.token_hex(16),
+        refresh_token=secrets.token_hex(16),
         provider="Google",
         expires_at="2026-10-26T00:00:00Z",
     )
     arn = _write_current_social_token_schema(db_path, original)
+    access, refresh = secrets.token_hex(16), secrets.token_hex(16)
     payload = (
         {
-            "accessToken": "new-access-token",
-            "refreshToken": "rotated-refresh-token",
+            "accessToken": access,
+            "refreshToken": refresh,
             "expiresIn": 3600,
             "profileArn": arn,
         }
@@ -237,7 +240,13 @@ def test_kiro_refresh_persists_rotated_refresh_token(
             f'[paths]\nkiro_db = "{db_path}"\n[kiro]\nrefresh_endpoint = "{origin}/refreshToken"\n'
         )
         run_in_home(
-            tmp_path, __name__, "_assert_kiro_refresh_through_http", str(status), arn
+            tmp_path,
+            __name__,
+            "_assert_kiro_refresh_through_http",
+            str(status),
+            arn,
+            access,
+            refresh,
         )
         assert json.loads(received[0].body) == {
             "refreshToken": original["refresh_token"]
@@ -260,8 +269,8 @@ def test_kiro_refresh_persists_rotated_refresh_token(
         )
         assert stored == {
             **original,
-            "access_token": "new-access-token",
-            "refresh_token": "rotated-refresh-token",
+            "access_token": access,
+            "refresh_token": refresh,
             "expires_at": stored["expires_at"],
         }
 

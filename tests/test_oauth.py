@@ -64,7 +64,7 @@ def test_refresh_missing_keys_raises_keyerror() -> None:
             token_url=origin + "/token",
         )
         with pytest.raises(KeyError):
-            flow.refresh("old_refresh_123")
+            flow.refresh(secrets.token_hex(16))
 
 
 def _authorization_url(process: subprocess.Popen[bytes]) -> str:
@@ -224,6 +224,7 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai(tmp_path: Path) -
 
 
 def test_refresh_json_error_surfaces_response_body() -> None:
+    previous = secrets.token_hex(16)
     with replay(
         Exchange(
             "POST",
@@ -244,9 +245,9 @@ def test_refresh_json_error_surfaces_response_body() -> None:
             token_encoding="json",
         )
         with pytest.raises(requests.HTTPError, match="Refresh token expired"):
-            flow.refresh("old_refresh_123")
+            flow.refresh(previous)
         assert json.loads(received[0].body) == {
             "grant_type": "refresh_token",
-            "refresh_token": "old_refresh_123",
+            "refresh_token": previous,
             "client_id": "test_client",
         }
