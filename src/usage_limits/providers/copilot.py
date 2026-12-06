@@ -45,7 +45,7 @@ class CopilotUserResponse(TypedDict):
 
 
 class CopilotProvider(ProviderAccount):
-    """GitHub Copilot usage checker (premium interactions, chat, completions)."""
+    """GitHub Copilot monthly included AI credits or legacy premium requests."""
 
     slug = "copilot"
     name = "GitHub Copilot"
@@ -85,14 +85,18 @@ class CopilotProvider(ProviderAccount):
         snapshots = raw["quota_snapshots"]
         premium = snapshots["premium_interactions"]
 
+        if not premium["has_quota"] or premium["unlimited"]:
+            raise ValueError("Copilot does not report a finite monthly allowance")
+        unit = "AI credits" if premium["token_based_billing"] else "premium requests"
         pct_used = round(100.0 - premium["percent_remaining"])
-        quota_reset_dt = datetime.fromisoformat(
-            raw["quota_reset_date_utc"].replace("Z", "+00:00")
-        ).astimezone(UTC)
+        quota_reset_dt = datetime.fromisoformat(raw["quota_reset_date_utc"])
+        if quota_reset_dt.utcoffset() is None:
+            raise ValueError("Copilot quota reset timestamp must be timezone-aware")
+        quota_reset_dt = quota_reset_dt.astimezone(UTC)
 
         return [
             UsageRow(
-                identifier="Copilot (30d)",
+                identifier=f"Copilot {unit} (monthly)",
                 pct_used=pct_used,
                 reset_at=quota_reset_dt,
             )

@@ -9,6 +9,7 @@ from typing import TypedDict, cast
 import requests
 
 from usage_limits.base import ProviderAccount
+from usage_limits.config import get_settings
 from usage_limits.table import ModelAvailability, UsageRow
 
 
@@ -48,11 +49,22 @@ class OpenRouterProvider(ProviderAccount):
         used = quota["used"]
         limit = quota["limit"]
         remaining = quota["remaining"]
-        assert type(used) is int and used >= 0
-        assert type(limit) is int and limit > 0
-        assert type(remaining) is int
-        assert (remaining <= 0) == (used >= limit)
-        assert captured_at.tzinfo is not None
+        if isinstance(used, bool) or not isinstance(used, int):
+            raise TypeError(f"Invalid OpenRouter used counter: {used!r}")
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise TypeError(f"Invalid OpenRouter daily limit: {limit!r}")
+        if isinstance(remaining, bool) or not isinstance(remaining, int):
+            raise TypeError(f"Invalid OpenRouter remaining counter: {remaining!r}")
+        if used < 0:
+            raise AssertionError(f"Invalid OpenRouter used counter: {used!r}")
+        if limit <= 0:
+            raise AssertionError(f"Invalid OpenRouter daily limit: {limit!r}")
+        if (remaining <= 0) != (used >= limit) or (
+            used < limit and remaining != limit - used
+        ):
+            raise AssertionError(f"Inconsistent OpenRouter daily quota: {quota!r}")
+        if captured_at.tzinfo is None:
+            raise AssertionError("OpenRouter capture timestamp must be timezone-aware")
         tomorrow = (captured_at.astimezone(UTC) + timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
@@ -67,20 +79,22 @@ class OpenRouterProvider(ProviderAccount):
         key = os.environ["OPENROUTER_API_KEY"]
         before = datetime.now(UTC)
         response = requests.get(
-            "https://openrouter.ai/api/v1/key",
+            get_settings().openrouter.key_endpoint,
             headers={"Authorization": f"Bearer {key}"},
             timeout=30,
         )
         response.raise_for_status()
         captured_at = datetime.now(UTC)
-        assert before.date() == captured_at.date(), "Request crossed the UTC reset"
+        if before.date() != captured_at.date():
+            raise AssertionError("Request crossed the UTC reset")
         return self.parse_key_response(
             cast(OpenRouterKeyResponse, response.json()), captured_at
         )
 
     def to_rows(self, raw: OpenRouterRaw) -> list[UsageRow]:
         used, limit, remaining = raw["used"], raw["limit"], raw["remaining"]
-        assert limit > 0 and used >= 0
+        if limit <= 0 or used < 0:
+            raise AssertionError(f"Invalid OpenRouter daily quota: {raw!r}")
         if used == 0:
             pct_used = 0
         elif used >= limit:

@@ -1,0 +1,20 @@
+{
+  "invitations": 0,
+  "next": null,
+  "orgs": [
+    {
+      "id": "team-example",
+      "kind": "shared",
+      "name": "Example",
+      "role": "owner",
+      "tier": "normal",
+      "vm": {
+        "cpus": 4.0,
+        "disk_mb": 262144,
+        "memory_mb": 16384,
+        "target": null,
+        "tier": "normal"
+      }
+    }
+  ]
+}

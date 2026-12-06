@@ -30,7 +30,11 @@ class DeepseekBalance(TypedDict):
     balance_infos: list[BalanceInfo]
 
 
-_EMPTY: DeepseekBalance = {"is_available": False, "balance_infos": []}
+def _usd_balance(raw: DeepseekBalance) -> BalanceInfo:
+    matches = [info for info in raw["balance_infos"] if info["currency"] == "USD"]
+    if len(matches) != 1:
+        raise ValueError("Expected exactly one USD balance")
+    return matches[0]
 
 
 class DeepseekProvider(ProviderAccount):
@@ -56,12 +60,9 @@ class DeepseekProvider(ProviderAccount):
         return cast(DeepseekBalance, resp.json())
 
     def to_rows(self, raw: DeepseekBalance) -> list[UsageRow]:
-        if not raw["balance_infos"]:
-            return []
-
         from usage_limits.config import settings as _cfg
 
-        info = raw["balance_infos"][0]
+        info = _usd_balance(raw)
         total = float(info["total_balance"])
         max_amt = _cfg.deepseek.max_amount
 
@@ -81,9 +82,7 @@ class DeepseekProvider(ProviderAccount):
         pass
 
     def metadata(self, raw: Any, rows: list[UsageRow]) -> dict[str, Any]:
-        if not raw["balance_infos"]:
-            return {"available": False}
-        info = raw["balance_infos"][0]
+        info = _usd_balance(raw)
         return {
             "available": raw["is_available"],
             "currency": info["currency"],

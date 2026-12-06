@@ -118,7 +118,9 @@ class OpenCodeGoProvider(ProviderAccount):
             reset_elem = item.find(None, attrs={"data-slot": "reset-time"})
 
             if not label_elem or not value_elem:
-                continue
+                raise ValueError(
+                    "Incomplete OpenCode usage item: missing label or value"
+                )
 
             label = label_elem.get_text(strip=True)
             short_label = WINDOW_MAP.get(label)

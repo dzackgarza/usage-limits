@@ -6,16 +6,20 @@ rotated OAuth refresh tokens during 401 token refresh.
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 import time
+import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-import responses
 
+from tests.http_replay import Exchange, replay, run_in_home
+from usage_limits.auth.oauth import OAuthReauthRequiredError
 from usage_limits.auth.store import CredentialStore, StoredCredential
-from usage_limits.config import settings
 from usage_limits.providers.codex import CodexProvider, WhamUsageResponse
 from usage_limits.registry import collect_all
 
@@ -42,33 +46,6 @@ def test_codex_live_collection_returns_usage_rows_for_configured_accounts() -> N
             assert snapshot.rows == []
             assert len(snapshot.errors) >= 1
             assert snapshot.errors[0].type == "oauthreauthrequirederror"
-
-
-def test_codex_to_rows_parses_wham_windows() -> None:
-    """to_rows produces separate rows for 5h and 7d windows with correct pct_used."""
-    provider = CodexProvider(account_id="test@example.com")
-    raw: WhamUsageResponse = {
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 15.4,
-                "reset_at": 1718712345,
-            },
-            "secondary_window": {
-                "used_percent": 65.6,
-                "reset_at": 1718798765,
-            },
-        }
-    }
-    rows = provider.to_rows(raw)
-
-    assert len(rows) == 2
-    assert rows[0].identifier == "Codex (5h)"
-    assert rows[0].pct_used == 15
-    assert rows[0].reset_at is not None
-
-    assert rows[1].identifier == "Codex (7d)"
-    assert rows[1].pct_used == 66
-    assert rows[1].reset_at is not None
 
 
 def test_codex_saved_resets_from_wham_response() -> None:
@@ -111,53 +88,54 @@ def test_codex_to_rows_handles_missing_secondary_window() -> None:
     assert rows[0].reset_at is None
 
 
-def test_codex_to_rows_parses_wham_windows_prolite() -> None:
-    """to_rows produces a single 7d row for prolite standard model
-    when secondary window is missing.
+def _assert_captured_wham_rows(expected: str) -> None:
+    CredentialStore().save("codex", "test@example.com", _initial_credential())
+    provider = CodexProvider(account_id="test@example.com")
+    rows = provider.to_rows(provider.fetch_raw())
+    assert [
+        [
+            row.identifier,
+            row.pct_used,
+            row.reset_at.isoformat() if row.reset_at else None,
+        ]
+        for row in rows
+    ] == json.loads(expected)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        (
+            "codex-wham-team-202605.json",
+            [
+                ("Codex (5h)", 1, "2026-05-26T16:33:20+00:00"),
+                ("Codex (7d)", 0, "2026-06-02T11:33:20+00:00"),
+            ],
+        ),
+        (
+            "codex-wham-pro-20260929.json",
+            [("Codex (7d)", 42, "2026-10-03T17:01:50+00:00")],
+        ),
+    ],
+    ids=["two-windows", "weekly-only"],
+)
+def test_codex_captured_wham_through_http(
+    tmp_path: Path, fixture: str, expected: list[tuple[str, int, str]]
+) -> None:
+    """Replay public, redacted WHAM excerpts; no account metadata or tokens retained.
+
+    May two-window capture: https://github.com/gubasso/codex-session/blob/develop/docs/wham-usage-api-spec.md#4b-prior-shape-2026-05-verified-live--two-windows
+    September single-window capture: https://github.com/openai/codex/issues/49349
+    Only normalization of the reported windows is asserted, not the actual
+    quota enforcement in the upstream discrepancy report.
     """
-    provider = CodexProvider(account_id="test@example.com")
-    raw: WhamUsageResponse = {
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 2.0,
-                "reset_at": 1784488523,
-                "limit_window_seconds": 604800,
-            },
-            "secondary_window": None,
-        }
-    }
-    rows = provider.to_rows(raw)
-
-    assert len(rows) == 1
-    assert rows[0].identifier == "Codex (7d)"
-    assert rows[0].pct_used == 2
-
-
-def test_codex_to_rows_handles_null_additional_rate_limits() -> None:
-    """to_rows accepts the live WHAM shape where no extra model bucket is null."""
-    provider = CodexProvider(account_id="test@example.com")
-    raw: WhamUsageResponse = {
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 41.0,
-                "reset_at": 1782715196,
-                "limit_window_seconds": 18000,
-                "reset_after_seconds": 15200,
-            },
-            "secondary_window": {
-                "used_percent": 29.0,
-                "reset_at": 1783295537,
-                "limit_window_seconds": 604800,
-                "reset_after_seconds": 595541,
-            },
-        },
-        "additional_rate_limits": None,
-    }
-
-    rows = provider.to_rows(raw)
-
-    assert [row.identifier for row in rows] == ["Codex (5h)", "Codex (7d)"]
-    assert [row.pct_used for row in rows] == [41, 29]
+    payload = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text())
+    with replay(Exchange("GET", "/usage", 200, payload)) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        run_in_home(
+            tmp_path, __name__, "_assert_captured_wham_rows", json.dumps(expected)
+        )
+        assert received[0].headers["Authorization"] == "Bearer old_access"
 
 
 def test_codex_to_rows_includes_additional_spark_bucket() -> None:
@@ -195,11 +173,12 @@ def test_codex_to_rows_includes_additional_spark_bucket() -> None:
     }
     rows = provider.to_rows(raw)
 
-    assert len(rows) == 4
-    assert rows[2].identifier == "Codex Spark (5d)"
-    assert rows[2].pct_used == 18
-    assert rows[3].identifier == "Codex Spark (7d)"
-    assert rows[3].pct_used == 5
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
+        ("Codex (5h)", 15, datetime.fromtimestamp(1718712345, UTC)),
+        ("Codex (7d)", 66, datetime.fromtimestamp(1718798765, UTC)),
+        ("Codex Spark (5d)", 18, datetime.fromtimestamp(1718720000, UTC)),
+        ("Codex Spark (7d)", 5, datetime.fromtimestamp(1718798765, UTC)),
+    ]
 
 
 def test_codex_should_anchor_zero_codex_5h_with_weekly_capacity() -> None:
@@ -338,97 +317,99 @@ def test_codex_should_not_anchor_zero_spark_non_5h_bucket() -> None:
     assert provider.should_anchor(rows) is False
 
 
-def test_codex_store_refresh_persists_rotated_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """CredentialStore account refreshes on 401 and saves rotated refresh token."""
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
+def _run_isolated(home: Path, function: str) -> None:
+    run_in_home(home, __name__, function)
+
+
+def _configure_replay(home: Path, origin: str) -> None:
+    config = home / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        f'[codex]\napi_url = "{origin}/usage"\noauth_token_endpoint = "{origin}/token"\n'
     )
 
-    store = CredentialStore()
-    initial_cred: StoredCredential = {
+
+def _initial_credential() -> StoredCredential:
+    return {
         "access_token": "old_access",
         "refresh_token": "old_refresh",
         "expires_at": None,
         "email": "test@example.com",
     }
-    store.save("codex", "test@example.com", initial_cred)
 
-    provider = CodexProvider(account_id="test@example.com")
 
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.GET,
-            settings.codex.api_url,
-            status=401,
-        )
-        rsps.add(
-            responses.POST,
-            "https://auth.openai.com/oauth/token",
-            json={
+def _refresh_rotates_credentials() -> None:
+    store = CredentialStore()
+    store.save("codex", "test@example.com", _initial_credential())
+    raw = CodexProvider(account_id="test@example.com").fetch_raw()
+    assert raw["rate_limit"]["primary_window"]["used_percent"] == 20.0
+    saved = store.get("codex", "test@example.com")
+    assert saved["access_token"] == "new_access"
+    assert saved["refresh_token"] == "new_refresh"
+
+
+def test_codex_store_refresh_persists_rotated_token(tmp_path: Path) -> None:
+    with replay(
+        Exchange("GET", "/usage", 401, {}),
+        Exchange(
+            "POST",
+            "/token",
+            200,
+            {
                 "access_token": "new_access",
                 "refresh_token": "new_refresh",
                 "expires_in": 3600,
             },
-            status=200,
-        )
-        rsps.add(
-            responses.GET,
-            settings.codex.api_url,
-            json={
+        ),
+        Exchange(
+            "GET",
+            "/usage",
+            200,
+            {
                 "rate_limit": {
                     "primary_window": {"used_percent": 20.0, "reset_at": None},
                     "secondary_window": None,
                 }
             },
-            status=200,
-        )
+        ),
+    ) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        _run_isolated(tmp_path, "_refresh_rotates_credentials")
+        assert received[0].headers["Authorization"] == "Bearer old_access"
+        assert received[2].headers["Authorization"] == "Bearer new_access"
+        body = urllib.parse.parse_qs(received[1].body.decode())
+        assert body["grant_type"] == ["refresh_token"]
+        assert body["refresh_token"] == ["old_refresh"]
 
-        raw = provider.fetch_raw()
-        assert raw["rate_limit"]["primary_window"]["used_percent"] == 20.0
 
-        saved = store.get("codex", "test@example.com")
-        assert saved["access_token"] == "new_access"
-        assert saved["refresh_token"] == "new_refresh"
+def _refresh_marks_reauth() -> None:
+    store = CredentialStore()
+    store.save("codex", "test@example.com", _initial_credential())
+    provider = CodexProvider(account_id="test@example.com")
+    with pytest.raises(OAuthReauthRequiredError) as error:
+        provider.fetch_raw()
+    assert error.value.status_code == 401
+    assert error.value.error_code == "refresh_token_invalidated"
+    saved = store.get("codex", "test@example.com")
+    assert saved["access_token"] == "old_access"
+    assert saved["refresh_token"] == "old_refresh"
+    assert saved["requires_reauth"] is True
+    assert saved["reauth_error_code"] == "refresh_token_invalidated"
+    assert saved["reauth_status_code"] == 401
+    with pytest.raises(OAuthReauthRequiredError):
+        provider.fetch_raw()
 
 
 def test_codex_store_refresh_marks_invalidated_token_reauth_required(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    """Invalidated refresh tokens become owned reauth-required credential state."""
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
-
-    store = CredentialStore()
-    store.save(
-        "codex",
-        "test@example.com",
-        {
-            "access_token": "old_access",
-            "refresh_token": "old_refresh",
-            "expires_at": None,
-            "email": "test@example.com",
-        },
-    )
-
-    provider = CodexProvider(account_id="test@example.com")
-
-    with responses.RequestsMock() as rsps:
-        rsps.add(
-            responses.GET,
-            settings.codex.api_url,
-            status=401,
-        )
-        rsps.add(
-            responses.POST,
-            "https://auth.openai.com/oauth/token",
-            json={
+    with replay(
+        Exchange("GET", "/usage", 401, {}),
+        Exchange(
+            "POST",
+            "/token",
+            401,
+            {
                 "error": {
                     "message": "Your session has ended. Please log in again.",
                     "type": "invalid_request_error",
@@ -436,65 +417,15 @@ def test_codex_store_refresh_marks_invalidated_token_reauth_required(
                     "code": "refresh_token_invalidated",
                 }
             },
-            status=401,
-        )
-
-        with pytest.raises(RuntimeError):
-            provider.fetch_raw()
-
-    saved = store.get("codex", "test@example.com")
-    assert saved["access_token"] == "old_access"
-    assert saved["refresh_token"] == "old_refresh"
-    assert saved["requires_reauth"] is True
-    assert saved["reauth_error_code"] == "refresh_token_invalidated"
-    assert saved["reauth_status_code"] == 401
+        ),
+    ) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        _run_isolated(tmp_path, "_refresh_marks_reauth")
+        assert len(received) == 2
 
 
-def test_codex_reauth_required_store_account_fails_before_network(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A known reauth-required account must not keep probing Codex with stale tokens."""
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
-
-    store = CredentialStore()
-    store.save(
-        "codex",
-        "test@example.com",
-        {
-            "access_token": "old_access",
-            "refresh_token": "old_refresh",
-            "expires_at": None,
-            "email": "test@example.com",
-            "requires_reauth": True,
-            "reauth_error_code": "refresh_token_invalidated",
-            "reauth_status_code": 401,
-            "reauth_at": "2026-06-29T06:00:00+00:00",
-        },
-    )
-
-    provider = CodexProvider(account_id="test@example.com")
-
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
-        with pytest.raises(RuntimeError):
-            provider.fetch_raw()
-
-        assert len(rsps.calls) == 0
-
-
-def test_codex_resolve_accounts_prefers_recent_login(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _test_codex_resolve_accounts_prefers_recent_login() -> None:
     """Recent store credentials are selected before older store entries."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
 
     store = CredentialStore()
     now = time.time()
@@ -533,16 +464,10 @@ def test_codex_resolve_accounts_prefers_recent_login(
     ]
 
 
-def test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_accounts(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_accounts() -> (
+    None
+):
     """Reauth markers remain visible without becoming the default account."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
 
     store = CredentialStore()
     now = time.time()
@@ -584,17 +509,90 @@ def test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_acco
     ]
 
 
-def test_codex_resolve_accounts_returns_empty_without_store(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _test_codex_resolve_accounts_returns_empty_without_store() -> None:
     """With no stored credentials, usage-limits resolves no accounts."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
     _ = CredentialStore()
 
     accounts = CodexProvider.resolve_accounts()
     assert [acct.account_id for acct in accounts] == []
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        "_test_codex_resolve_accounts_prefers_recent_login",
+        "_test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_accounts",
+        "_test_codex_resolve_accounts_returns_empty_without_store",
+    ],
+)
+def test_codex_resolve_accounts_in_isolated_home(tmp_path: Path, function: str) -> None:
+    _run_isolated(tmp_path, function)
+
+
+def test_codex_cli_preserves_sibling_accounts_when_credential_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    """Discovery must not read a malformed credential before account fan-out."""
+    store = CredentialStore(tmp_path / ".config/usage-limits/credentials")
+    store.save("codex", "broken@example.invalid", _initial_credential())
+    (store.root_dir / "codex/broken@example.invalid.json").write_text("{")
+    store.save(
+        "codex",
+        "working@example.invalid",
+        {
+            **_initial_credential(),
+            "email": "working@example.invalid",
+        },
+    )
+    store.save(
+        "codex",
+        "reauth@example.invalid",
+        {
+            **_initial_credential(),
+            "email": "reauth@example.invalid",
+            "requires_reauth": True,
+            "reauth_status_code": 401,
+            "reauth_error_code": "refresh_token_invalidated",
+        },
+    )
+    payload = json.loads(
+        (Path(__file__).parent / "fixtures/codex-wham-pro-20260929.json").read_text()
+    )
+    with replay(Exchange("GET", "/usage", 200, payload)) as (origin, received):
+        _configure_replay(tmp_path, origin)
+        result = subprocess.run(
+            [sys.executable, "-m", "usage_limits", "--provider", "codex", "--json"],
+            env={
+                "HOME": str(tmp_path),
+                "PATH": os.environ["PATH"],
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+            },
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        snapshots = {s["account"]: s for s in json.loads(result.stdout)["providers"]}
+        assert set(snapshots) == {
+            "broken@example.invalid",
+            "working@example.invalid",
+            "reauth@example.invalid",
+        }
+        working = snapshots["working@example.invalid"]
+        assert working["status"] == "ok"
+        assert working["errors"] == []
+        assert [
+            (r["identifier"], r["pct_used"], r["reset_at"]) for r in working["rows"]
+        ] == [
+            ("Codex (7d)", 42, "2026-10-03T17:01:50Z"),
+        ]
+        for account, error_type in [
+            ("broken@example.invalid", "jsondecodeerror"),
+            ("reauth@example.invalid", "oauthreauthrequirederror"),
+        ]:
+            failed = snapshots[account]
+            assert failed["status"] == "error"
+            assert failed["rows"] == []
+            assert [error["type"] for error in failed["errors"]] == [error_type]
+        assert received[0].headers["Authorization"] == "Bearer old_access"

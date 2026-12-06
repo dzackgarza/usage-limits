@@ -6,7 +6,7 @@ import json
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict, cast
+from typing import Literal, NotRequired, Required, TypedDict, cast
 
 import requests
 
@@ -60,7 +60,7 @@ class FreebuffBalance(TypedDict):
 
 
 class FreebuffSessionRaw(TypedDict, total=False):
-    status: str
+    status: Required[str]
     accessTier: str
     instanceId: str | None
     model: str | None
@@ -175,7 +175,7 @@ class FreebuffProvider(ProviderAccount):
     def to_rows(self, raw: FreebuffRawPayload) -> list[UsageRow]:
         rows: list[UsageRow] = []
         session = raw["session"]
-        status = session.get("status", "none")
+        status = session["status"]
 
         if status == "active":
             remaining = session["remainingMs"]

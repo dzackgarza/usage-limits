@@ -235,6 +235,8 @@ class AntigravityAccount(ProviderAccount):
                     else bucket
                 )
                 remaining = source["remainingFraction"]
+                if type(remaining) not in (int, float) or not 0 <= remaining <= 1:
+                    raise ValueError(f"Invalid quota remainingFraction: {remaining!r}")
                 pct_used = (1.0 - remaining) * 100.0
                 reset_at = self._parse_reset(source.get("resetTime"))
 
@@ -252,6 +254,10 @@ class AntigravityAccount(ProviderAccount):
                     )
                 )
 
+        if not rows:
+            raise ValueError(
+                "Antigravity quota response contains no reportable buckets"
+            )
         rows.sort(key=lambda r: self._model_sort_key(r.identifier))
         return rows
 
