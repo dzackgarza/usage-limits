@@ -51,3 +51,18 @@ def test_ollama_rejects_incomplete_legacy_usage_capture(window: str) -> None:
     track.decompose()
     with pytest.raises(ValueError):
         OllamaProvider().to_rows({"html": str(soup)})
+
+
+@pytest.mark.parametrize("percentage", ["-1", "101", "nan", "inf"])
+def test_ollama_rejects_invalid_usage_percentage(percentage: str) -> None:
+    html = (FIXTURE_DIR / "ollama-settings.html").read_text()
+    html = html.replace("Session usage 2.2% used", f"Session usage {percentage}% used")
+    with pytest.raises(ValueError):
+        OllamaProvider().to_rows({"html": html})
+
+
+def test_ollama_rejects_naive_reset_timestamp() -> None:
+    html = (FIXTURE_DIR / "ollama-settings.html").read_text()
+    html = html.replace("2026-08-04T09:00:00Z", "2026-08-04T09:00:00")
+    with pytest.raises(ValueError):
+        OllamaProvider().to_rows({"html": html})
