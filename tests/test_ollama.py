@@ -166,3 +166,31 @@ def test_ollama_unauthorized(tmp_path: Path) -> None:
     ) as (origin, received):
         _run_balance(tmp_path, origin, "_assert_unauthorized", token)
         assert received[0].headers["Authorization"] == f"Bearer {token}"
+
+
+@pytest.mark.live
+def test_ollama_live_balance() -> None:
+    """Verify the actual configured API credential and current plan's quota."""
+    provider = OllamaProvider()
+    raw = provider.fetch_raw()
+    assert "balance" in raw
+    balance = raw["balance"]
+    included = balance["included"]
+    rows = provider.to_rows(raw)
+    if "allowance_usd" in included:
+        (row,) = rows
+        allowance = float(included["allowance_usd"])
+        remaining = float(included["balance_usd"])
+        assert row.identifier == "Ollama (monthly credits)"
+        assert row.pct_used == round(100 * (1 - remaining / allowance))
+        assert row.reset_at == datetime.fromisoformat(included["period"]["until"])
+    else:
+        assert [r.identifier for r in rows] == ["Ollama (5h)", "Ollama (7d)"]
+        for row, window in zip(
+            rows, (included["session"], included["weekly"]), strict=True
+        ):
+            assert row.pct_used == round(100 - window["remaining_percent"])
+            assert row.reset_at == datetime.fromisoformat(window["resets_at"])
+    assert provider.metadata(raw, rows) == {
+        "purchased_balance_usd": float(balance["purchased"]["balance_usd"])
+    }
