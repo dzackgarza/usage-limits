@@ -1,0 +1,28 @@
+{
+  "usageBreakdownList": [
+    {
+      "currency": "USD",
+      "currentUsage": 0,
+      "currentUsageWithPrecision": 0.0,
+      "displayName": "Credit",
+      "displayNamePlural": "Credits",
+      "freeTrialInfo": {
+        "currentUsage": 500,
+        "currentUsageWithPrecision": 500.0,
+        "freeTrialExpiry": 1777113649.935,
+        "freeTrialStatus": "EXPIRED",
+        "usageLimit": 500,
+        "usageLimitWithPrecision": 500.0
+      },
+      "nextDateReset": 1798761600.0,
+      "resourceType": "CREDIT",
+      "unit": "INVOCATIONS",
+      "usageLimit": 50,
+      "usageLimitWithPrecision": 50.0
+    }
+  ],
+  "subscriptionInfo": {
+    "subscriptionTitle": "KIRO FREE",
+    "type": "Q_DEVELOPER_STANDALONE_FREE"
+  }
+}

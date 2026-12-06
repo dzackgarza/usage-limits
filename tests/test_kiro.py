@@ -26,8 +26,8 @@ from usage_limits.providers.kiro import (
 )
 
 
-def _assert_kiro_captured_exhausted_credits(
-    access_token: str, refresh_token: str, arn: str
+def _assert_kiro_captured_credits(
+    access_token: str, refresh_token: str, arn: str, percent: str, reset: str
 ) -> None:
     provider = KiroProvider()
     assert provider.get_credentials() == {
@@ -37,9 +37,9 @@ def _assert_kiro_captured_exhausted_credits(
     }
     (row,) = provider.to_rows(provider.fetch_raw())
     assert row.identifier == "Kiro (Credit)"
-    assert row.pct_used == 100
-    assert row.reset_at == datetime.fromtimestamp(1780272000, tz=UTC)
-    assert row.is_exhausted
+    assert row.pct_used == int(percent)
+    assert row.reset_at == datetime.fromisoformat(reset)
+    assert row.is_exhausted == (int(percent) == 100)
 
 
 @pytest.mark.parametrize("limit", [0, -1])
@@ -136,8 +136,22 @@ def _write_current_social_token_schema(db_path: Path, token: KiroStoredToken) ->
     return profile["arn"]
 
 
-def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
-    """Replay the historical capture introduced in c2af6c9 through SQLite and HTTP."""
+@pytest.mark.parametrize(
+    ("fixture", "percent", "reset"),
+    [
+        ("kiro-usage.json", 100, "2026-06-01T00:00:00+00:00"),
+        ("kiro-usage-20261206.json", 0, "2027-01-01T00:00:00+00:00"),
+    ],
+)
+def test_kiro_captured_credits(
+    tmp_path: Path, fixture: str, percent: int, reset: str
+) -> None:
+    """Replay historical and current quota values through SQLite and HTTP.
+
+    The current fixture is an authenticated getUsageLimits response excerpt
+    captured on 2026-12-06T11:09:55Z, with only usage and subscription fields
+    retained. The older exhausted fixture was introduced in c2af6c9.
+    """
     db_path = tmp_path / "data.sqlite3"
     token: KiroStoredToken = {
         "access_token": "redacted-access-token",
@@ -146,7 +160,7 @@ def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
         "region": "us-east-1",
     }
     arn = _write_current_social_token_schema(db_path, token)
-    raw = json.loads((Path(__file__).parent / "fixtures/kiro-usage.json").read_text())
+    raw = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text())
     query = urlencode(
         {"origin": "AI_EDITOR", "profileArn": arn, "resourceType": "AGENTIC_REQUEST"}
     )
@@ -162,10 +176,12 @@ def test_kiro_captured_exhausted_credits(tmp_path: Path) -> None:
         run_in_home(
             tmp_path,
             __name__,
-            "_assert_kiro_captured_exhausted_credits",
+            "_assert_kiro_captured_credits",
             token["access_token"],
             token["refresh_token"],
             arn,
+            str(percent),
+            reset,
         )
         assert received[0].headers["Authorization"] == f"Bearer {token['access_token']}"
 
