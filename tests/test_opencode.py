@@ -14,7 +14,7 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
 def test_opencode_go_to_rows_extracts_usage_windows() -> None:
-    """Sanitized DOM structure from fc575bb; quota values were replaced in 7654a8a."""
+    """Replay the May 21, 2026 capture (fc575bb), excluding hydration markers."""
     provider = OpenCodeGoProvider()
     html = (FIXTURE_DIR / "opencode-go.html").read_text()
     before = datetime.now(UTC)
@@ -47,6 +47,7 @@ def test_opencode_go_rejects_incomplete_usage_item() -> None:
 
 
 def test_opencode_go_to_rows_promo_page_fails_loudly() -> None:
+    """Replay the actual subscription button, without unrelated account markup."""
     provider = OpenCodeGoProvider()
     html = (FIXTURE_DIR / "opencode-go-promo.html").read_text()
     with pytest.raises(RuntimeError):
