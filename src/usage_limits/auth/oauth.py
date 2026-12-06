@@ -82,13 +82,6 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         self.send_header("Content-type", "text/html")
         self.end_headers()
 
-        if "error" in query:
-            OAuthCallbackHandler.auth_error = query["error"][0]
-            self.wfile.write(
-                b"<html><body><h1>Authentication Failed</h1><p>You can close this window.</p></body></html>"
-            )
-            return
-
         if (
             "state" not in query
             or query["state"][0] != OAuthCallbackHandler.expected_state
@@ -98,6 +91,13 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             )
             self.wfile.write(
                 b"<html><body><h1>Authentication Failed</h1><p>Invalid state. You can close this window.</p></body></html>"
+            )
+            return
+
+        if "error" in query:
+            OAuthCallbackHandler.auth_error = query["error"][0]
+            self.wfile.write(
+                b"<html><body><h1>Authentication Failed</h1><p>You can close this window.</p></body></html>"
             )
             return
 
