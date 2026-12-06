@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -83,7 +85,7 @@ def _authorization_url(process: subprocess.Popen[bytes]) -> str:
     return output.split(prefix, 1)[1].splitlines()[0].decode()
 
 
-def _callback_parameters(url: str) -> dict[str, list[str]]:
+def _callback_parameters(url: str, callback_path: str) -> dict[str, list[str]]:
     parsed = urllib.parse.urlparse(url)
     query = urllib.parse.parse_qs(parsed.query)
     assert parsed.path == "/authorize"
@@ -96,7 +98,7 @@ def _callback_parameters(url: str) -> dict[str, list[str]]:
     assert (redirect.scheme, redirect.hostname, redirect.path) == (
         "http",
         "127.0.0.1",
-        "/oauth2callback",
+        callback_path,
     )
     assert redirect.port is not None
     return query
@@ -121,94 +123,107 @@ def _assert_code_exchange(
     assert query["code_challenge"] == [challenge]
 
 
-@pytest.mark.parametrize(
-    "callback", ["valid", "wrong_state", "missing_state", "missing_code"]
-)
-def test_login_real_callback_and_pkce(tmp_path: Path, callback: str) -> None:
-    access, refresh, code = (secrets.token_hex(16) for _ in range(3))
-    exchanges = (
-        (
-            Exchange(
-                "POST",
-                "/token",
-                200,
-                {
-                    "access_token": access,
-                    "refresh_token": refresh,
-                    "expires_in": 3600,
-                },
-            ),
-        )
-        if callback == "valid"
-        else ()
-    )
-    with (
-        replay(*exchanges) as (origin, received),
-        subprocess.Popen(
-            [
-                sys.executable,
-                "-c",
-                """
+@contextmanager
+def _login_process(
+    tmp_path: Path, origin: str, callback_path: str
+) -> Iterator[subprocess.Popen[bytes]]:
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            """
 import json, sys
 from usage_limits.auth.oauth import LocalhostBrowserFlow
 flow = LocalhostBrowserFlow(
     client_id="test_client", client_secret="test_secret", scopes=["read", "write"],
     auth_url=sys.argv[1] + "/authorize", token_url=sys.argv[1] + "/token",
+    callback_path=sys.argv[2],
     use_pkce=True, open_browser=False, access_type=None, prompt=None,
 )
 print(json.dumps(flow.login()))
 """,
-                origin,
-            ],
-            env={
-                "HOME": str(tmp_path),
-                "PATH": os.environ["PATH"],
-                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
-            },
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ) as process,
-    ):
+            origin,
+            callback_path,
+        ],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": os.environ["PATH"],
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as process:
         try:
-            query = _callback_parameters(_authorization_url(process))
+            yield process
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+@pytest.mark.parametrize("callback_path", ["/oauth2callback", "/auth/callback"])
+def test_login_real_callback_and_pkce(tmp_path: Path, callback_path: str) -> None:
+    access, refresh, code = (secrets.token_hex(16) for _ in range(3))
+    exchange = Exchange(
+        "POST",
+        "/token",
+        200,
+        {
+            "access_token": access,
+            "refresh_token": refresh,
+            "expires_in": 3600,
+        },
+    )
+    with replay(exchange) as (origin, received):
+        with _login_process(tmp_path, origin, callback_path) as process:
+            query = _callback_parameters(_authorization_url(process), callback_path)
+            params = {"state": query["state"][0], "code": code}
+            unrelated = urllib.parse.urljoin(query["redirect_uri"][0], "/favicon.ico")
+            assert requests.get(unrelated, timeout=5).status_code == 404
+            assert requests.get(unrelated, params=params, timeout=5).status_code == 404
+            assert received == []
+            resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
+            assert resp.status_code == 200
+            stdout, stderr = process.communicate(timeout=10)
+            assert "Authentication Successful" in resp.text
+            assert process.returncode == 0, stderr
+            result = json.loads(stdout)
+            assert result["access_token"] == access
+            assert result["refresh_token"] == refresh
+            assert result["email"] == "unknown"
+            _assert_code_exchange(received[0].body, query, code)
+
+
+@pytest.mark.parametrize("callback", ["wrong_state", "missing_state", "missing_code"])
+def test_login_rejects_invalid_callbacks_without_exchange(
+    tmp_path: Path, callback: str
+) -> None:
+    code = secrets.token_hex(16)
+    with replay() as (origin, received):
+        with _login_process(tmp_path, origin, "/oauth2callback") as process:
+            query = _callback_parameters(_authorization_url(process), "/oauth2callback")
             params = {"state": query["state"][0], "code": code}
             if callback == "wrong_state":
                 params["state"] = "wrong-state"
             elif callback == "missing_state":
                 del params["state"]
-            elif callback == "missing_code":
+            else:
                 del params["code"]
             resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
-            resp.raise_for_status()
             assert resp.status_code == 200
-            stdout, stderr = process.communicate(timeout=10)
-            if callback == "valid":
-                assert "Authentication Successful" in resp.text
-                assert process.returncode == 0, stderr
-                result = json.loads(stdout)
-                assert result["access_token"] == access
-                assert result["refresh_token"] == refresh
-                assert result["email"] == "unknown"
-                _assert_code_exchange(received[0].body, query, code)
-            else:
-                expected = (
-                    "No code received"
-                    if callback == "missing_code"
-                    else "Invalid state"
-                )
-                assert expected in resp.text
-                assert process.returncode != 0
-                error = (
-                    b"No code or error received"
-                    if callback == "missing_code"
-                    else b"Invalid state parameter"
-                )
-                assert error in stderr
-                assert received == []
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            _, stderr = process.communicate(timeout=10)
+            expected = (
+                "No code received" if callback == "missing_code" else "Invalid state"
+            )
+            assert expected in resp.text
+            assert process.returncode != 0
+            error = (
+                b"No code or error received"
+                if callback == "missing_code"
+                else b"Invalid state parameter"
+            )
+            assert error in stderr
+            assert received == []
 
 
 @pytest.mark.live
