@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import requests
 
 from tests.http_replay import Exchange, replay
 from usage_limits.providers.cursor import CursorProvider
@@ -67,9 +68,28 @@ def test_missing_cursor_database_is_not_created(tmp_path: Path) -> None:
     provider.state_db_abs = tmp_path / "state.vscdb"
 
     with pytest.raises(sqlite3.OperationalError):
-        provider.get_access_token()
+        provider.fetch_raw()
 
     assert not provider.state_db_abs.exists()
+
+
+def _cursor_with_local_credential(home: Path) -> tuple[CursorProvider, str]:
+    payload = (
+        base64.urlsafe_b64encode(b'{"sub":"user|cursor-user","name":"??"}')
+        .decode()
+        .rstrip("=")
+    )
+    assert "_" in payload
+    token = f"eyJhbGciOiJub25lIn0.{payload}."
+    provider = CursorProvider()
+    provider.state_db_abs = home / "state.vscdb"
+    conn = sqlite3.connect(provider.state_db_abs)
+    with closing(conn), conn:
+        conn.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute(
+            "INSERT INTO ItemTable VALUES (?, ?)", ("cursorAuth/accessToken", token)
+        )
+    return provider, token
 
 
 def test_cursor_captured_usage_summary_reports_included_spend(tmp_path: Path) -> None:
@@ -83,20 +103,7 @@ def test_cursor_captured_usage_summary_reports_included_spend(tmp_path: Path) ->
     raw = json.loads(
         (Path(__file__).parent / "fixtures/cursor-usage-summary.json").read_text()
     )
-    payload = (
-        base64.urlsafe_b64encode(b'{"sub":"user|cursor-user","name":"??"}')
-        .decode()
-        .rstrip("=")
-    )
-    assert "_" in payload
-    token = f"eyJhbGciOiJub25lIn0.{payload}."
-    provider = CursorProvider()
-    provider.state_db_abs = tmp_path / "state.vscdb"
-    with closing(sqlite3.connect(provider.state_db_abs)) as conn, conn:
-        conn.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
-        conn.execute(
-            "INSERT INTO ItemTable VALUES (?, ?)", ("cursorAuth/accessToken", token)
-        )
+    provider, token = _cursor_with_local_credential(tmp_path)
     with replay(Exchange("GET", "/api/usage-summary", 200, raw)) as (origin, received):
         provider.usage_url = f"{origin}/api/usage-summary"
         (row,) = provider.to_rows(provider.fetch_raw())
@@ -109,3 +116,23 @@ def test_cursor_captured_usage_summary_reports_included_spend(tmp_path: Path) ->
         76,
         datetime(2026, 9, 18, 8, 9, 13, tzinfo=UTC),
     )
+
+
+def test_cursor_propagates_captured_http_401(tmp_path: Path) -> None:
+    """Unauthenticated GET /api/usage-summary captured December 6, 2026."""
+    raw = {
+        "error": "not_authenticated",
+        "description": "The user does not have an active session or is not authenticated",
+    }
+    provider, token = _cursor_with_local_credential(tmp_path)
+    with replay(Exchange("GET", "/api/usage-summary", 401, raw)) as (origin, received):
+        provider.usage_url = f"{origin}/api/usage-summary"
+        with pytest.raises(requests.HTTPError) as error:
+            provider.fetch_raw()
+        assert error.value.response is not None
+        assert error.value.response.status_code == 401
+        assert error.value.response.json() == raw
+        assert (
+            received[0].headers["Cookie"]
+            == f"WorkosCursorSessionToken=cursor-user%3A%3A{token}"
+        )
