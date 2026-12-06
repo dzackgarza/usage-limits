@@ -16,7 +16,6 @@ import pytest
 import requests
 
 from tests.http_replay import Exchange, replay, run_in_home
-
 from usage_limits.providers.trae import TraeProvider, TraeUsageResponse
 
 

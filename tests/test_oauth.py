@@ -83,8 +83,49 @@ def _authorization_url(process: subprocess.Popen[bytes]) -> str:
     return output.split(prefix, 1)[1].splitlines()[0].decode()
 
 
-@pytest.mark.parametrize("valid_state", [True, False])
-def test_login_real_callback_and_pkce(tmp_path: Path, valid_state: bool) -> None:
+def _callback_parameters(url: str) -> dict[str, list[str]]:
+    parsed = urllib.parse.urlparse(url)
+    query = urllib.parse.parse_qs(parsed.query)
+    assert parsed.path == "/authorize"
+    assert query["response_type"] == ["code"]
+    assert query["client_id"] == ["test_client"]
+    assert query["scope"] == ["read write"]
+    assert "access_type" not in query and "prompt" not in query
+    assert query["code_challenge_method"] == ["S256"]
+    redirect = urllib.parse.urlparse(query["redirect_uri"][0])
+    assert (redirect.scheme, redirect.hostname, redirect.path) == (
+        "http",
+        "127.0.0.1",
+        "/oauth2callback",
+    )
+    assert redirect.port is not None
+    return query
+
+
+def _assert_code_exchange(
+    request_body: bytes, query: dict[str, list[str]], code: str
+) -> None:
+    body = urllib.parse.parse_qs(request_body.decode())
+    assert body["grant_type"] == ["authorization_code"]
+    assert body["code"] == [code]
+    assert body["client_id"] == ["test_client"]
+    assert body["client_secret"] == ["test_secret"]
+    assert body["redirect_uri"] == query["redirect_uri"]
+    challenge = (
+        base64.urlsafe_b64encode(
+            hashlib.sha256(body["code_verifier"][0].encode()).digest()
+        )
+        .decode()
+        .rstrip("=")
+    )
+    assert query["code_challenge"] == [challenge]
+
+
+@pytest.mark.parametrize(
+    "callback", ["valid", "wrong_state", "missing_state", "missing_code"]
+)
+def test_login_real_callback_and_pkce(tmp_path: Path, callback: str) -> None:
+    access, refresh, code = (secrets.token_hex(16) for _ in range(3))
     exchanges = (
         (
             Exchange(
@@ -92,17 +133,18 @@ def test_login_real_callback_and_pkce(tmp_path: Path, valid_state: bool) -> None
                 "/token",
                 200,
                 {
-                    "access_token": "acc_token_123",
-                    "refresh_token": "ref_token_123",
+                    "access_token": access,
+                    "refresh_token": refresh,
                     "expires_in": 3600,
                 },
             ),
         )
-        if valid_state
+        if callback == "valid"
         else ()
     )
-    with replay(*exchanges) as (origin, received):
-        with subprocess.Popen(
+    with (
+        replay(*exchanges) as (origin, received),
+        subprocess.Popen(
             [
                 sys.executable,
                 "-c",
@@ -125,54 +167,48 @@ print(json.dumps(flow.login()))
             },
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-        ) as process:
-            try:
-                url = _authorization_url(process)
-                parsed = urllib.parse.urlparse(url)
-                query = urllib.parse.parse_qs(parsed.query)
-                assert parsed.path == "/authorize"
-                assert "access_type" not in query and "prompt" not in query
-                assert query["code_challenge_method"] == ["S256"]
-                redirect_uri = query["redirect_uri"][0]
-                assert redirect_uri.startswith("http://127.0.0.1:")
-                state = query["state"][0] if valid_state else "wrong-state"
-                resp = requests.get(
-                    redirect_uri,
-                    params={"state": state, "code": "auth_code_123"},
-                    timeout=5,
+        ) as process,
+    ):
+        try:
+            query = _callback_parameters(_authorization_url(process))
+            params = {"state": query["state"][0], "code": code}
+            if callback == "wrong_state":
+                params["state"] = "wrong-state"
+            elif callback == "missing_state":
+                del params["state"]
+            elif callback == "missing_code":
+                del params["code"]
+            resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
+            resp.raise_for_status()
+            assert resp.status_code == 200
+            stdout, stderr = process.communicate(timeout=10)
+            if callback == "valid":
+                assert "Authentication Successful" in resp.text
+                assert process.returncode == 0, stderr
+                result = json.loads(stdout)
+                assert result["access_token"] == access
+                assert result["refresh_token"] == refresh
+                assert result["email"] == "unknown"
+                _assert_code_exchange(received[0].body, query, code)
+            else:
+                expected = (
+                    "No code received"
+                    if callback == "missing_code"
+                    else "Invalid state"
                 )
-                resp.raise_for_status()
-                assert resp.status_code == 200
-                stdout, stderr = process.communicate(timeout=10)
-                if valid_state:
-                    assert "Authentication Successful" in resp.text
-                    assert process.returncode == 0, stderr
-                    result = json.loads(stdout)
-                    assert result["access_token"] == "acc_token_123"
-                    assert result["refresh_token"] == "ref_token_123"
-                    assert result["email"] == "unknown"
-                    body = urllib.parse.parse_qs(received[0].body.decode())
-                    assert body["grant_type"] == ["authorization_code"]
-                    assert body["code"] == ["auth_code_123"]
-                    assert body["client_id"] == ["test_client"]
-                    assert body["client_secret"] == ["test_secret"]
-                    assert body["redirect_uri"] == [redirect_uri]
-                    challenge = (
-                        base64.urlsafe_b64encode(
-                            hashlib.sha256(body["code_verifier"][0].encode()).digest()
-                        )
-                        .decode()
-                        .rstrip("=")
-                    )
-                    assert query["code_challenge"] == [challenge]
-                else:
-                    assert "Invalid state" in resp.text
-                    assert process.returncode != 0
-                    assert b"Invalid state parameter" in stderr
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
+                assert expected in resp.text
+                assert process.returncode != 0
+                error = (
+                    b"No code or error received"
+                    if callback == "missing_code"
+                    else b"Invalid state parameter"
+                )
+                assert error in stderr
+                assert received == []
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
 
 @pytest.mark.live
