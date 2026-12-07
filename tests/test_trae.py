@@ -9,6 +9,7 @@ ide_user_ent_usage endpoint to get per-plan quota data.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from shutil import copyfile
 
@@ -45,6 +46,39 @@ def _assert_trae_http_401() -> None:
     assert error.value.response is not None
     assert error.value.response.status_code == 401
     assert error.value.response.json()["code"] == 1001
+
+
+def _assert_trae_captured_usage() -> None:
+    provider = TraeProvider()
+    raw = provider.fetch_raw()
+    (row,) = provider.to_rows(raw)
+    assert (row.identifier, row.pct_used, row.reset_at) == (
+        "Trae (30d)",
+        0,
+        datetime(2026, 11, 1, tzinfo=UTC),
+    )
+
+
+def test_trae_captured_international_usage(tmp_path: Path) -> None:
+    """Authenticated October 15, 2026 v1 capture; $0.00059 used of $1.
+
+    https://github.com/misakano7545/traework2api-panel/blob/caa7c62095a6e90a8f34b1d92b6e91f4a536f2cc/internal/upstream/testdata/ent_usage-intl.json
+    Only already-redacted account and entitlement IDs are omitted.
+    """
+    fixtures = Path(__file__).parent / "fixtures"
+    raw = json.loads((fixtures / "trae-usage-intl.json").read_text())
+    storage = tmp_path / ".config/Trae/User/globalStorage/storage.json"
+    storage.parent.mkdir(parents=True)
+    copyfile(fixtures / "trae-storage-sg.json", storage)
+    exchange = Exchange("POST", "/trae/api/v1/pay/ide_user_ent_usage", 200, raw)
+    with replay(exchange) as (origin, received):
+        config = tmp_path / ".config/usage-limits/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(f'[trae.region_origins]\nSG = "{origin}"\n')
+        run_in_home(tmp_path, __name__, "_assert_trae_captured_usage")
+        (request,) = received
+        assert request.headers["Authorization"] == "Cloud-IDE-JWT fixture"
+        assert json.loads(request.body) == {"require_usage": True}
 
 
 @pytest.mark.parametrize(("fixture", "region"), [("sg", "SG"), ("legacy", "US")])
