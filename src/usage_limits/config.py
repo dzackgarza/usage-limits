@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -72,6 +72,7 @@ class ClaudeSettings(BaseModel):
 
 class CodexSettings(BaseModel):
     api_url: str = "https://chatgpt.com/backend-api/wham/usage"
+    oauth_token_endpoint: str = "https://auth.openai.com/oauth/token"
 
 
 class ChatGPTProSettings(BaseModel):
@@ -99,14 +100,20 @@ class KiroSettings(BaseModel):
 
 
 class OllamaSettings(BaseModel):
+    source: Literal["api", "settings"] = "api"
+    balance_url: str = "https://ollama.com/api/balance"
     settings_url: str = "https://ollama.com/settings"
 
 
 class DeepseekSettings(BaseModel):
     api_base: str = "https://api.deepseek.com"
     balance_endpoint: str = "/user/balance"
-    max_amount: float = 10.0
+    max_amount: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     """Maximum prepaid amount (USD). Used to compute pct_used from total_balance."""
+
+
+class OpenRouterSettings(BaseModel):
+    key_endpoint: str = "https://openrouter.ai/api/v1/key"
 
 
 class OpenCodeSettings(BaseModel):
@@ -163,6 +170,7 @@ class Settings(BaseModel):
     kiro: KiroSettings = KiroSettings()
     ollama: OllamaSettings = OllamaSettings()
     deepseek: DeepseekSettings = DeepseekSettings()
+    openrouter: OpenRouterSettings = OpenRouterSettings()
     opencode: OpenCodeSettings = OpenCodeSettings()
     trae: TraeSettings = TraeSettings()
     freebuff: FreebuffSettings = FreebuffSettings()

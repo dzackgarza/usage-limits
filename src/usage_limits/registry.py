@@ -178,7 +178,7 @@ def _resolve_instances(slug: str) -> list[UsageProvider]:
     """Return provider instances for a slug, fanning out per account for multi-account."""
     provider_class = get_provider_class(slug)
     if issubclass(provider_class, ProviderAccount):
-        return list(provider_class.resolve_accounts())
+        return list(provider_class.resolve_collection_accounts())
     return [provider_class()]
 
 

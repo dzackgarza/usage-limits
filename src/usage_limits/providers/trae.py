@@ -251,7 +251,8 @@ class TraeEntitlementPack(TypedDict):
 
 
 class TraeUsageResponse(TypedDict):
-    code: int
+    code: NotRequired[int]
+    is_dollar_usage_billing: NotRequired[bool]
     user_entitlement_pack_list: list[TraeEntitlementPack]
 
 
@@ -349,10 +350,17 @@ class TraeProvider(ProviderAccount):
     def to_rows(self, raw: TraeUsageResponse) -> list[UsageRow]:
         rows: list[UsageRow] = []
 
+        if "code" in raw:
+            if raw["code"] != 0:
+                raise ValueError(f"Trae usage API returned code {raw['code']}")
+        elif "is_dollar_usage_billing" not in raw:
+            raise KeyError("is_dollar_usage_billing")
+        elif raw["is_dollar_usage_billing"] is not True:
+            raise ValueError("Unsupported Trae usage billing envelope")
         packs = raw["user_entitlement_pack_list"]
 
         if not packs:
-            return rows
+            raise ValueError("Trae usage response contains no entitlement packs")
 
         def tier_priority(pack: TraeEntitlementPack) -> int:
             pt = pack["entitlement_base_info"]["product_type"]
@@ -399,6 +407,8 @@ class TraeProvider(ProviderAccount):
                     )
                 )
 
+        if not rows:
+            raise ValueError("Trae entitlement contains no reportable quota")
         return rows
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:

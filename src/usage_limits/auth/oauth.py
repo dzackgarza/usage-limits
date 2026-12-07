@@ -55,36 +55,32 @@ class OAuthReauthRequiredError(RuntimeError):
 
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
-    # Class attributes to store state across requests for the temporary server
     auth_code: str | None = None
     auth_error: str | None = None
     expected_state: str | None = None
+    expected_path: str | None = None
 
     @classmethod
-    def reset(cls, state: str) -> None:
+    def reset(cls, state: str, path: str) -> None:
         """Clear per-login state before serving a new callback."""
         cls.auth_code = None
         cls.auth_error = None
         cls.expected_state = state
+        cls.expected_path = path
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Suppress standard HTTP logging to avoid polluting stdout/stderr
         pass
 
     def do_GET(self) -> None:
         parsed_path = urllib.parse.urlparse(self.path)
+        if parsed_path.path != self.expected_path:
+            self.send_error(404)
+            return
         query = urllib.parse.parse_qs(parsed_path.query)
 
         self.send_response(200)
         self.send_header("Content-type", "text/html")
         self.end_headers()
-
-        if "error" in query:
-            OAuthCallbackHandler.auth_error = query["error"][0]
-            self.wfile.write(
-                b"<html><body><h1>Authentication Failed</h1><p>You can close this window.</p></body></html>"
-            )
-            return
 
         if (
             "state" not in query
@@ -95,6 +91,13 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             )
             self.wfile.write(
                 b"<html><body><h1>Authentication Failed</h1><p>Invalid state. You can close this window.</p></body></html>"
+            )
+            return
+
+        if "error" in query:
+            OAuthCallbackHandler.auth_error = query["error"][0]
+            self.wfile.write(
+                b"<html><body><h1>Authentication Failed</h1><p>You can close this window.</p></body></html>"
             )
             return
 
@@ -189,7 +192,6 @@ class LocalhostBrowserFlow:
             if len(parts) != 3:
                 return "unknown"
 
-            # Pad for base64 decoding
             payload_b64 = parts[1]
             payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
             payload_json = base64.urlsafe_b64decode(payload_b64).decode("utf-8")
@@ -205,8 +207,7 @@ class LocalhostBrowserFlow:
 
         state = secrets.token_urlsafe(32)
 
-        # Reset class state
-        OAuthCallbackHandler.reset(state)
+        OAuthCallbackHandler.reset(state, self.callback_path)
 
         server = HTTPServer(("127.0.0.1", port), OAuthCallbackHandler)
 
@@ -247,7 +248,6 @@ class LocalhostBrowserFlow:
             with contextlib.suppress(Exception):
                 webbrowser.open(auth_url)
 
-        # Wait for callback
         while (
             OAuthCallbackHandler.auth_code is None
             and OAuthCallbackHandler.auth_error is None
@@ -262,7 +262,6 @@ class LocalhostBrowserFlow:
         code = OAuthCallbackHandler.auth_code
         assert code is not None
 
-        # Exchange code
         token_data = {
             "grant_type": "authorization_code",
             "code": code,
@@ -286,7 +285,6 @@ class LocalhostBrowserFlow:
         access_token = str(data["access_token"])
         refresh_token = str(data["refresh_token"]) if "refresh_token" in data else None
 
-        # calculate expires_at
         expires_at = None
         if "expires_in" in data:
             now = time.time()
@@ -348,9 +346,6 @@ class LocalhostBrowserFlow:
                 now + float(resp_data["expires_in"]), tz=UTC
             ).isoformat()
 
-        # OpenAI (and other providers) rotate refresh tokens: the old
-        # token is invalidated and a new one is returned.  If we don't
-        # capture it, the next refresh attempt fails.
         new_refresh_token: str | None = None
         if "refresh_token" in resp_data:
             new_refresh_token = str(resp_data["refresh_token"])

@@ -61,7 +61,7 @@ field in `usage-limits providers list --json` is false.
 | DeepSeek | API key + balance query | Set `DEEPSEEK_API_KEY` environment variable |
 | Freebuff | CLI profile / credential store | Log in through the Freebuff CLI; install Bun for keychain-backed profiles |
 | Kiro | SQLite | Have Kiro CLI installed and logged in |
-| Ollama Cloud | Cookie scrape | Visit ollama.com and log in via Chromium |
+| Ollama Cloud | Balance API | Set `OLLAMA_API_KEY` environment variable |
 | OpenCode Go | Cookie scrape | Visit opencode.ai and log in via Chromium |
 | OpenCode Zen | API probe | Nothing — pings a free endpoint, no auth needed |
 | OpenMath | OpenMath session | Run `usage-limits login openmath` |
@@ -161,6 +161,14 @@ Uses the GitHub OAuth token managed by `gh`.
 - **Setup**: Run `gh auth login`.
 
 - **Token**: Retrieved via `gh auth token`.
+- **Monthly allowance**: The existing `copilot_internal/user` endpoint reports the
+  included allowance under `quota_snapshots.premium_interactions`. Its
+  `token_based_billing` flag distinguishes AI credits from legacy premium requests.
+  The provider uses the reported percentage remaining and reset timestamp, rather
+  than assuming a rolling 30-day window or summing chat and completion quotas.
+  For migrated plans the allowance resets on the first day of each calendar month
+  at 00:00 UTC ([GitHub billing documentation](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing)).
+  The internal endpoint is not a documented stable public API.
 
 ### Cursor
 
@@ -190,18 +198,17 @@ Reads OAuth tokens from the Kiro CLI SQLite database.
 
 Queries the DeepSeek `/user/balance` endpoint for prepaid account balance.
 
-- **Setup**: Set the `DEEPSEEK_API_KEY` environment variable.
+- **Setup**: Set the `DEEPSEEK_API_KEY` environment variable. The `[deepseek]` configuration
+  field `max_amount` is a finite, strictly positive USD spending budget (default $10).
 
 - **Note**: An unset `DEEPSEEK_API_KEY` raises `KeyError`; the collection reports a provider error, not an empty successful balance. Set the key before running `usage-limits --provider deepseek`.
 
 ### Ollama Cloud
 
-Scrapes the Ollama subscription page using a Chromium session cookie extracted via `browser_cookie3`.
+Reads the [official balance API](https://docs.ollama.com/api/balance). The included monthly credit allowance or legacy session and weekly limits determine quota percentages; purchased credits are separate snapshot metadata, never part of the quota denominator.
 
-- **Setup**: Visit [ollama.com](https://ollama.com) in Chromium and log in.
-  The session cookie must be present — the tool does not open a browser for you.
-
-- **No local file to configure**: the cookie is read from the Chromium cookie store.
+- **Setup**: Set `OLLAMA_API_KEY` to an existing Ollama Cloud API key. Missing credentials or HTTP errors fail explicitly.
+- **Legacy settings page**: If your account still displays session and weekly meters, select `source = "settings"` under `[ollama]` in `~/.config/usage-limits/config.toml` to use the existing Chromium cookie path. The API is the default; there is no automatic fallback.
 
 ### OpenCode Go
 
