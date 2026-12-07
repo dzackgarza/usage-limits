@@ -25,9 +25,9 @@ def _assert_captured_quota() -> None:
     assert len(rows) == 1
     premium = rows[0]
     assert premium.identifier == "Copilot premium requests (monthly)"
-    assert premium.pct_used == 100.0
-    assert premium.is_exhausted is True
-    assert premium.reset_at == datetime(2026, 6, 22, 0, 0, tzinfo=UTC)
+    assert premium.pct_used == 11
+    assert premium.is_exhausted is False
+    assert premium.reset_at == datetime(2026, 2, 1, 0, 0, tzinfo=UTC)
 
 
 UNAUTHORIZED_RESPONSE = {
@@ -66,7 +66,16 @@ def _configure(home: Path, origin: str) -> None:
 
 
 def test_copilot_fetches_and_normalizes_captured_legacy_quota(tmp_path: Path) -> None:
+    """Replay the January 30, 2026 pre-migration capture with the legacy marker.
+
+    https://github.com/zed-industries/zed/discussions/44499#discussioncomment-15654520
+    The capture predates AI credits. The explicit false billing marker is a
+    documented contract mutation, not part of the historical response. The
+    allowance, remaining percentage and reset are unchanged captured values.
+    This is not a capture of a current grandfathered annual account.
+    """
     raw = json.loads((FIXTURE_DIR / "copilot-usage.json").read_text())
+    raw["quota_snapshots"]["premium_interactions"]["token_based_billing"] = False
     token = secrets.token_hex(16)
     with replay(Exchange("GET", "/user", 200, raw)) as (origin, received):
         _configure(tmp_path, origin)

@@ -72,15 +72,15 @@ def _legacy_row(window: str, quota: LegacyWindow) -> UsageRow:
     )
 
 
-def _monthly_row(credits: MonthlyCredits) -> UsageRow:
-    allowance = float(credits["allowance_usd"])
-    balance = float(credits["balance_usd"])
+def _monthly_row(included: MonthlyCredits) -> UsageRow:
+    allowance = float(included["allowance_usd"])
+    balance = float(included["balance_usd"])
     if not isfinite(allowance) or not 0 <= balance <= allowance or allowance <= 0:
         raise ValueError("Invalid or absent finite Ollama included credit allowance")
     return UsageRow(
         identifier="Ollama (monthly credits)",
         pct_used=round(100 * (allowance - balance) / allowance),
-        reset_at=_utc_reset(credits["period"]["until"]),
+        reset_at=_utc_reset(included["period"]["until"]),
     )
 
 

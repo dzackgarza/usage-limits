@@ -136,7 +136,8 @@ def _assert_balance(expected: str) -> None:
     raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
     assert [
-        [r.identifier, r.pct_used, r.reset_at.isoformat()] for r in rows
+        [r.identifier, r.pct_used, r.reset_at.isoformat() if r.reset_at else None]
+        for r in rows
     ] == json.loads(expected)
     assert provider.metadata(raw, rows)["purchased_balance_usd"] == 25
 
