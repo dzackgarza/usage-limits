@@ -142,6 +142,18 @@ def test_copilot_requires_finite_allowance(
         _run_copilot(tmp_path, "_assert_invalid_quota", token)
 
 
+@pytest.mark.parametrize("remaining", [-1, 101])
+def test_copilot_rejects_out_of_range_remaining_percentage(
+    tmp_path: Path, remaining: int
+) -> None:
+    raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
+    raw["quota_snapshots"]["premium_interactions"]["percent_remaining"] = remaining
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
+        _configure(tmp_path, origin)
+        _run_copilot(tmp_path, "_assert_invalid_quota", token)
+
+
 def test_copilot_rejects_reset_without_timezone(tmp_path: Path) -> None:
     raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
     raw["quota_reset_date_utc"] = "2027-01-01T00:00:00"
