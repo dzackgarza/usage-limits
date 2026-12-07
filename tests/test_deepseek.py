@@ -8,9 +8,10 @@ from pathlib import Path
 
 import pytest
 import requests
+from pydantic import ValidationError
 
 from tests.http_replay import Exchange, replay, run_in_home
-from usage_limits.config import settings
+from usage_limits.config import DeepseekSettings, settings
 from usage_limits.providers.deepseek import (
     BalanceInfo,
     DeepseekBalance,
@@ -38,6 +39,15 @@ def _run_deepseek(
 def _assert_missing_key() -> None:
     with pytest.raises(KeyError):
         DeepseekProvider().fetch_raw()
+
+
+@pytest.mark.parametrize(
+    "budget", [0.0, -10.0, float("inf"), float("-inf"), float("nan")]
+)
+def test_invalid_configured_budget_is_rejected(budget: float) -> None:
+    """Invalid denominators cannot represent a prepaid spending budget."""
+    with pytest.raises(ValidationError):
+        DeepseekSettings(max_amount=budget)
 
 
 def test_no_api_key_raises_keyerror(tmp_path: Path) -> None:
