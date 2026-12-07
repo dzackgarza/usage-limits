@@ -251,7 +251,8 @@ class TraeEntitlementPack(TypedDict):
 
 
 class TraeUsageResponse(TypedDict):
-    code: int
+    code: NotRequired[int]
+    is_dollar_usage_billing: NotRequired[bool]
     user_entitlement_pack_list: list[TraeEntitlementPack]
 
 
@@ -349,8 +350,11 @@ class TraeProvider(ProviderAccount):
     def to_rows(self, raw: TraeUsageResponse) -> list[UsageRow]:
         rows: list[UsageRow] = []
 
-        if raw["code"] != 0:
-            raise ValueError(f"Trae usage API returned code {raw['code']}")
+        if "code" in raw:
+            if raw["code"] != 0:
+                raise ValueError(f"Trae usage API returned code {raw['code']}")
+        elif raw["is_dollar_usage_billing"] is not True:
+            raise ValueError("Unsupported Trae usage billing envelope")
         packs = raw["user_entitlement_pack_list"]
 
         if not packs:
