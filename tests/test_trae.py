@@ -133,6 +133,18 @@ def test_trae_empty_entitlement_inventory_fails(code: int) -> None:
         TraeProvider().to_rows({"code": code, "user_entitlement_pack_list": []})
 
 
+def test_trae_codeless_envelope_requires_dollar_billing() -> None:
+    """Removing the captured billing discriminator cannot establish valid usage."""
+    fixture = Path(__file__).parent / "fixtures/trae-usage-intl.json"
+    raw = json.loads(fixture.read_text())
+    raw["is_dollar_usage_billing"] = False
+    with pytest.raises(ValueError):
+        TraeProvider().to_rows(raw)
+    del raw["is_dollar_usage_billing"]
+    with pytest.raises(KeyError):
+        TraeProvider().to_rows(raw)
+
+
 def test_trae_entitlement_without_reportable_quota_fails() -> None:
     """The legacy entitlement structure alone does not certify any metered usage."""
     raw: TraeUsageResponse = {

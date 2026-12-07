@@ -353,6 +353,8 @@ class TraeProvider(ProviderAccount):
         if "code" in raw:
             if raw["code"] != 0:
                 raise ValueError(f"Trae usage API returned code {raw['code']}")
+        elif "is_dollar_usage_billing" not in raw:
+            raise KeyError("is_dollar_usage_billing")
         elif raw["is_dollar_usage_billing"] is not True:
             raise ValueError("Unsupported Trae usage billing envelope")
         packs = raw["user_entitlement_pack_list"]
