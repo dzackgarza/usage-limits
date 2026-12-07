@@ -8,7 +8,7 @@ from math import isfinite
 from typing import TypedDict, cast
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from usage_limits.base import ProviderAccount
 from usage_limits.table import UsageRow
@@ -92,6 +92,32 @@ def _balance_rows(raw: BalanceResponse) -> list[UsageRow]:
     return [_legacy_row("5h", legacy["session"]), _legacy_row("7d", legacy["weekly"])]
 
 
+def _html_reset(track: Tag) -> datetime | None:
+    meter_div = track.parent
+    assert meter_div is not None
+    wrapper = meter_div.parent
+    assert wrapper is not None
+    reset_div = wrapper.find("div", attrs={"data-time": True})
+    if reset_div is None:
+        return None
+    return _utc_reset(str(reset_div["data-time"]))
+
+
+def _legacy_html_row(track: Tag, aria: str) -> UsageRow:
+    parts = aria.split()
+    if len(parts) != 4 or parts[3] != "used" or not parts[2].endswith("%"):
+        raise ValueError(f"Invalid Ollama usage meter label: {aria}")
+    percentage = float(parts[2][:-1])
+    if not 0 <= percentage <= 100:
+        raise ValueError(f"Invalid Ollama usage percentage: {percentage}")
+    window = "5h" if parts[0] == "Session" else "7d"
+    return UsageRow(
+        identifier=f"Ollama ({window})",
+        pct_used=round(percentage),
+        reset_at=_html_reset(track),
+    )
+
+
 class OllamaProvider(ProviderAccount):
     """Ollama Cloud usage checker for included credits or legacy windows."""
 
@@ -169,38 +195,11 @@ class OllamaProvider(ProviderAccount):
 
     def _html_rows(self, html: str) -> list[UsageRow]:
         soup = BeautifulSoup(html, "html.parser")
-        rows: list[UsageRow] = []
-
+        rows = []
         for track in soup.find_all("div", attrs={"aria-label": True}):
             aria = str(track["aria-label"])
-            if not aria.startswith(("Session usage ", "Weekly usage ")):
-                continue
-
-            parts = aria.split()
-            name = parts[0]
-            percentage = float(parts[2].rstrip("%"))
-            if not 0 <= percentage <= 100:
-                raise ValueError(f"Invalid Ollama usage percentage: {percentage}")
-
-            meter_div = track.parent
-            assert meter_div is not None
-            wrapper = meter_div.parent
-            assert wrapper is not None
-            reset_div = wrapper.find("div", attrs={"data-time": True})
-            reset_at: datetime | None = None
-            if reset_div is not None:
-                data_time = str(reset_div["data-time"])
-                reset_at = _utc_reset(data_time)
-
-            window = "5h" if name.lower() == "session" else "7d"
-            rows.append(
-                UsageRow(
-                    identifier=f"Ollama ({window})",
-                    pct_used=round(percentage),
-                    reset_at=reset_at,
-                )
-            )
-
+            if aria.startswith(("Session usage ", "Weekly usage ")):
+                rows.append(_legacy_html_row(track, aria))
         if len(rows) != 2 or {row.identifier for row in rows} != {
             "Ollama (5h)",
             "Ollama (7d)",

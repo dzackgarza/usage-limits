@@ -66,6 +66,15 @@ def test_ollama_rejects_invalid_usage_percentage(percentage: str) -> None:
         OllamaProvider().to_rows({"html": html})
 
 
+def test_ollama_rejects_meter_with_unknown_usage_semantics() -> None:
+    html = (FIXTURE_DIR / "ollama-settings.html").read_text()
+    original = "Session usage 2.2% used"
+    assert original in html
+    html = html.replace(original, "Session usage 2.2% remaining")
+    with pytest.raises(ValueError):
+        OllamaProvider().to_rows({"html": html})
+
+
 def test_ollama_rejects_naive_reset_timestamp() -> None:
     html = (FIXTURE_DIR / "ollama-settings.html").read_text()
     html = html.replace("2026-08-04T09:00:00Z", "2026-08-04T09:00:00")
