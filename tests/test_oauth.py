@@ -174,66 +174,66 @@ def test_login_real_callback_and_pkce(tmp_path: Path, callback_path: str) -> Non
             "expires_in": 3600,
         },
     )
-    with replay(exchange) as (origin, received):
-        with _login_process(tmp_path, origin, callback_path) as process:
-            query = _callback_parameters(_authorization_url(process), callback_path)
-            params = {"state": query["state"][0], "code": code}
-            unrelated = urllib.parse.urljoin(query["redirect_uri"][0], "/favicon.ico")
-            assert requests.get(unrelated, timeout=5).status_code == 404
-            assert requests.get(unrelated, params=params, timeout=5).status_code == 404
-            assert received == []
-            resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
-            assert resp.status_code == 200
-            stdout, stderr = process.communicate(timeout=10)
-            assert "Authentication Successful" in resp.text
-            assert process.returncode == 0, stderr
-            result = json.loads(stdout)
-            assert result["access_token"] == access
-            assert result["refresh_token"] == refresh
-            assert result["email"] == "unknown"
-            _assert_code_exchange(received[0].body, query, code)
+    with (
+        replay(exchange) as (origin, received),
+        _login_process(tmp_path, origin, callback_path) as process,
+    ):
+        query = _callback_parameters(_authorization_url(process), callback_path)
+        params = {"state": query["state"][0], "code": code}
+        unrelated = urllib.parse.urljoin(query["redirect_uri"][0], "/favicon.ico")
+        for unrelated_params in ({}, params):
+            response = requests.get(unrelated, params=unrelated_params, timeout=5)
+            assert response.status_code == 404
+        assert received == []
+        resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
+        resp.raise_for_status()
+        assert resp.status_code == 200
+        stdout, stderr = process.communicate(timeout=10)
+        assert "Authentication Successful" in resp.text
+        assert process.returncode == 0, stderr
+        result = json.loads(stdout)
+        assert result["access_token"] == access
+        assert result["refresh_token"] == refresh
+        assert result["email"] == "unknown"
+        _assert_code_exchange(received[0].body, query, code)
 
 
 @pytest.mark.parametrize(
-    ("callback", "denied"),
+    ("callback", "denied", "expected", "error"),
     [
-        ("wrong_state", False),
-        ("missing_state", False),
-        ("missing_code", False),
-        ("wrong_state", True),
-        ("missing_state", True),
-        ("valid_state", True),
+        ("wrong_state", False, "Invalid state", b"Invalid state parameter"),
+        ("missing_state", False, "Invalid state", b"Invalid state parameter"),
+        ("missing_code", False, "No code received", b"No code or error received"),
+        ("wrong_state", True, "Invalid state", b"Invalid state parameter"),
+        ("missing_state", True, "Invalid state", b"Invalid state parameter"),
+        ("valid_state", True, "Authentication Failed", b"access_denied"),
     ],
 )
 def test_login_rejects_invalid_callbacks_without_exchange(
-    tmp_path: Path, callback: str, denied: bool
+    tmp_path: Path, callback: str, denied: bool, expected: str, error: bytes
 ) -> None:
-    code = secrets.token_hex(16)
-    with replay() as (origin, received):
-        with _login_process(tmp_path, origin, "/oauth2callback") as process:
-            query = _callback_parameters(_authorization_url(process), "/oauth2callback")
-            params = {"state": query["state"][0]}
-            if denied:
-                params["error"] = "access_denied"
-            elif callback != "missing_code":
-                params["code"] = code
-            if callback == "wrong_state":
-                params["state"] = "wrong-state"
-            elif callback == "missing_state":
-                del params["state"]
-            resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
-            assert resp.status_code == 200
-            _, stderr = process.communicate(timeout=10)
-            expected, error = {
-                "missing_code": ("No code received", b"No code or error received"),
-                "wrong_state": ("Invalid state", b"Invalid state parameter"),
-                "missing_state": ("Invalid state", b"Invalid state parameter"),
-                "valid_state": ("Authentication Failed", b"access_denied"),
-            }[callback]
-            assert expected in resp.text
-            assert process.returncode != 0
-            assert error in stderr
-            assert received == []
+    with (
+        replay() as (origin, received),
+        _login_process(tmp_path, origin, "/oauth2callback") as process,
+    ):
+        query = _callback_parameters(_authorization_url(process), "/oauth2callback")
+        params = {"state": query["state"][0]}
+        if denied:
+            params["error"] = "access_denied"
+        elif callback != "missing_code":
+            params["code"] = secrets.token_hex(16)
+        if callback == "wrong_state":
+            params["state"] = "wrong-state"
+        elif callback == "missing_state":
+            del params["state"]
+        resp = requests.get(query["redirect_uri"][0], params=params, timeout=5)
+        resp.raise_for_status()
+        assert resp.status_code == 200
+        _, stderr = process.communicate(timeout=10)
+        assert expected in resp.text
+        assert process.returncode != 0
+        assert error in stderr
+        assert received == []
 
 
 @pytest.mark.live
@@ -267,6 +267,7 @@ def test_codex_authorize_url_resolves_correctly_on_live_openai(tmp_path: Path) -
             assert resp.headers.get("cf-mitigated") != "challenge", (
                 "Cloudflare challenge prevented validation of the live authorization URL"
             )
+            resp.raise_for_status()
             assert "error" not in resp.url
             assert "authorize_hydra_invalid_request" not in resp.text
             assert resp.status_code == 200
