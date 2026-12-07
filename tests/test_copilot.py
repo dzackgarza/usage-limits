@@ -86,6 +86,31 @@ def test_copilot_propagates_http_authentication_failure(tmp_path: Path) -> None:
         assert received[0].headers["Authorization"] == f"token {token}"
 
 
+def _assert_exhausted_finite_allowance() -> None:
+    provider = CopilotProvider()
+    (row,) = provider.to_rows(provider.fetch_raw())
+    assert (row.identifier, row.pct_used, row.reset_at) == (
+        "Copilot AI credits (monthly)",
+        100,
+        datetime(2027, 1, 1, tzinfo=UTC),
+    )
+
+
+def test_copilot_exhausted_allowance_still_reported(tmp_path: Path) -> None:
+    """Mutate the captured finite allowance to the SDK's documented exhausted state.
+
+    https://pkg.go.dev/github.com/github/copilot-sdk/go/rpc#CopilotUserResponseQuotaSnapshotsPremiumInteractions
+    `has_quota: false` means further requests are blocked, not no entitlement.
+    """
+    raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
+    quota = raw["quota_snapshots"]["premium_interactions"]
+    quota.update(has_quota=False, percent_remaining=0, entitlement=1500)
+    token = secrets.token_hex(16)
+    with replay(Exchange("GET", "/user", 200, raw)) as (origin, _):
+        _configure(tmp_path, origin)
+        _run_copilot(tmp_path, "_assert_exhausted_finite_allowance", token)
+
+
 def test_copilot_requires_cli_credentials_before_http(tmp_path: Path) -> None:
     with replay() as (origin, _):
         _configure(tmp_path, origin)
