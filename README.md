@@ -198,7 +198,8 @@ Reads OAuth tokens from the Kiro CLI SQLite database.
 
 Queries the DeepSeek `/user/balance` endpoint for prepaid account balance.
 
-- **Setup**: Set the `DEEPSEEK_API_KEY` environment variable.
+- **Setup**: Set the `DEEPSEEK_API_KEY` environment variable. The `[deepseek]` configuration
+  field `max_amount` is a finite, strictly positive USD spending budget (default $10).
 
 - **Note**: An unset `DEEPSEEK_API_KEY` raises `KeyError`; the collection reports a provider error, not an empty successful balance. Set the key before running `usage-limits --provider deepseek`.
 
