@@ -121,11 +121,12 @@ def _assert_captured_ai_credits() -> None:
     provider = CopilotProvider()
     rows = provider.to_rows(provider.fetch_raw())
     assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
-        ("Copilot AI credits (monthly)", 64, datetime(2027, 1, 1, tzinfo=UTC))
+        ("Copilot AI credits (monthly)", 83, datetime(2027, 1, 1, tzinfo=UTC))
     ]
 
 
 def test_copilot_fetches_and_normalizes_captured_ai_credits(tmp_path: Path) -> None:
+    """Authenticated quota capture, 2026-12-07T03:12:11.111Z, consumed fields only."""
     raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
     token = secrets.token_hex(16)
     with replay(Exchange("GET", "/user", 200, raw)) as (origin, received):
@@ -155,9 +156,11 @@ def _assert_invalid_quota() -> None:
         provider.to_rows(provider.fetch_raw())
 
 
-@pytest.mark.parametrize("field,value", [("has_quota", False), ("unlimited", True)])
+@pytest.mark.parametrize(
+    "field,value", [("entitlement", 0), ("entitlement", -1), ("unlimited", True)]
+)
 def test_copilot_requires_finite_allowance(
-    tmp_path: Path, field: str, value: bool
+    tmp_path: Path, field: str, value: bool | int
 ) -> None:
     raw = json.loads((FIXTURE_DIR / "copilot-ai-credits.json").read_text())
     raw["quota_snapshots"]["premium_interactions"][field] = value

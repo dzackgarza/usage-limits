@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from datetime import UTC, datetime
+from math import isfinite
 from typing import TypedDict, cast
 
 import requests
@@ -24,7 +25,7 @@ class CopilotQuotaSnapshot(TypedDict):
     quota_reset_at: int
     token_based_billing: bool
     remaining: int
-    entitlement: int
+    entitlement: float
 
 
 class CopilotEndpoints(TypedDict):
@@ -85,7 +86,11 @@ class CopilotProvider(ProviderAccount):
         snapshots = raw["quota_snapshots"]
         premium = snapshots["premium_interactions"]
 
-        if not premium["has_quota"] or premium["unlimited"]:
+        if (
+            premium["unlimited"]
+            or not isfinite(premium["entitlement"])
+            or premium["entitlement"] <= 0
+        ):
             raise ValueError("Copilot does not report a finite monthly allowance")
         unit = "AI credits" if premium["token_based_billing"] else "premium requests"
         remaining = premium["percent_remaining"]

@@ -2,7 +2,8 @@
   "quota_reset_date_utc": "2027-01-01T00:00:00.000Z",
   "quota_snapshots": {
     "premium_interactions": {
-      "percent_remaining": 36.0,
+      "percent_remaining": 17.2,
+      "entitlement": 1500,
       "token_based_billing": true,
       "has_quota": true,
       "unlimited": false
