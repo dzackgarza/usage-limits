@@ -88,7 +88,10 @@ class CopilotProvider(ProviderAccount):
         if not premium["has_quota"] or premium["unlimited"]:
             raise ValueError("Copilot does not report a finite monthly allowance")
         unit = "AI credits" if premium["token_based_billing"] else "premium requests"
-        pct_used = round(100.0 - premium["percent_remaining"])
+        remaining = premium["percent_remaining"]
+        if not 0 <= remaining <= 100:
+            raise ValueError("Invalid Copilot remaining percentage")
+        pct_used = round(100.0 - remaining)
         quota_reset_dt = datetime.fromisoformat(raw["quota_reset_date_utc"])
         if quota_reset_dt.utcoffset() is None:
             raise ValueError("Copilot quota reset timestamp must be timezone-aware")
