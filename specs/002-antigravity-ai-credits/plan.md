@@ -49,7 +49,7 @@ The usage-limits constitution defers to AGENTS.md, CONTRIBUTING.md and README.md
 | Rule | Plan |
 | --- | --- |
 | TypedDicts at every boundary; `cast()` only at `resp.json()` | `PaidTier` and `AvailableCredit` TypedDicts; `AntigravityRaw` gains `paid_tier: PaidTier` |
-| No `.get` defaults, no existence checks | Hard indexing everywhere, except the one scoped exception in spec FR-004 (`"creditAmount" in entry`) |
+| No `.get` defaults, no existence checks | Hard indexing everywhere. The omitted `creditAmount` is read as the protocol encodes it (spec FR-004), and the key-set check makes a renamed field raise |
 | No try/except, fail loudly | No exception is caught. A missing key raises `KeyError`, and a wrong entry count raises `ValueError` |
 | Provider test with a captured real response and failure modes by exception type; no mocks | `tests/fixtures/antigravity-load-code-assist.json`, captured 2026-12-09 with the email redacted; new cases in `tests/test_antigravity.py` |
 | No code comments in changed files | Changed Python and TS files carry no comments. The SVG attribution is an XML comment in an asset (spec FR-013), not code |
@@ -67,6 +67,7 @@ Frontier Simplify (before_plan hook, `~/ai/spec-kit/extensions/frontier-simplify
   - `UsageProvider.credit_balance(self, raw: ProviderRaw) -> CreditBalance | None` returns None, beside `saved_resets` in `base.py`.
   - `collect_snapshot` passes `credit_balance=self.credit_balance(raw)`.
   - The cached-snapshot path builds snapshots through the same `collect_snapshot`, so it needs no change.
+- **Key-set check.** `if not set(entry) <= {"creditType", "creditAmount", "minimumCreditAmountForUsage"}: raise ValueError(...)`, before the amount is read (spec FR-004).
 - **Entry selection.** `entries = [c for c in paid_tier["availableCredits"] if c["creditType"] == "GOOGLE_ONE_AI"]`, then `if len(entries) != 1: raise ValueError(...)`. A one-element unpack would also fail, but it raises a `ValueError` with an unpacking message. The explicit check names the cause.
 - **CLI line.** In `rendering.render_provider_snapshot`, after `UsageTable(...).render`, print `credit_balance_text(snapshot.credit_balance)` when it is not None. The saved-resets block follows. The text function lives in `contracts.py`, next to the model.
 - **AGS types.** `claude-usage-fetcher.ts` gains the `CreditBalance` interface, the `credit_balance` field, `creditBalanceText` and `creditBalanceLow`.
