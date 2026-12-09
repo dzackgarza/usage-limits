@@ -45,11 +45,12 @@ Result: pass. Re-checked after design: pass.
 
 ## Research (decisions)
 
-- **Availability needs the balance.** `UsageProvider.availability(rows)` sees only rows; the total row's rounded percent cannot express "amount > 0" exactly (1 cent left of $200 rounds to 100%). Decision: change the base signature to `availability(self, raw, rows)`, pass `raw` from `collect_snapshot`, and update the three existing overrides (antigravity, chatgpt_pro, openrouter) and their test call sites to pass `raw`. This is one general mechanism; `metadata(raw, rows)` already has the same shape. Rejected: storing the raw response on the instance during collection (hidden state; availability then untestable without a live fetch).
+- **Availability needs the balance.** `UsageProvider.availability(rows)` sees only rows; the total row's rounded percent cannot express "amount > 0" exactly (1 cent left of $200 rounds to 100%). Decision: change the base signature to `availability(self, raw: ProviderRaw, rows)` (the alias `saved_resets` already uses; overrides use their provider's raw TypedDict), pass `raw` from `collect_snapshot`, and update the three existing overrides (antigravity, chatgpt_pro, openrouter) and their test call sites to pass `raw`. This is one general mechanism; `metadata(raw, rows)` already has the same shape. Rejected: storing the raw response on the instance during collection (hidden state; availability then untestable without a live fetch).
 - **Endpoints**: module constants in `providers/claude_console.py` (`https://platform.claude.com/api/organizations` and `.../{uuid}/prepaid/credits`), as `providers/claude.py` keeps `CLAUDE_USAGE_URL`. No config section: the spec adds no setting.
 - **Cookies**: `browser_cookie3.chromium(domain_name="platform.claude.com")` returns a cookie jar passed to `requests` as `cookies=`; a browser `User-Agent` and `Accept: application/json` header as in the Ollama provider.
 - **Organization selection**: a module function `api_organizations(orgs)` returns the entries whose `capabilities` contain `"api"`, in order. `fetch_raw` requests credits for each; `status_code == 403` moves to the next; otherwise `raise_for_status()` and return. After the loop, the last 403 response's `raise_for_status()` raises; with no candidate at all, `ValueError`.
 - **Money**: `minor / 10**exponent` formatted with `exponent` decimals; prefix `$` when `currency == "USD"`, else `"<currency> "`. Exponent from `balance.credits.exponent`.
+- **Overdrawn balance**: `amount` ≤ 0 gives the total row percent 100 and no grant rows when none are listed; `amount` > 0 with no grants raises `ValueError`. Negative money is written `-$3.04`.
 - **Expiry text**: `datetime.fromisoformat(expires_at).date().isoformat()`; null expiry omits the clause.
 
 ## Data model
@@ -74,7 +75,8 @@ src/usage_limits/
     ├── chatgpt_pro.py           # availability signature
     └── openrouter.py            # availability signature
 tests/
-├── fixtures/claude-console-prepaid-credits.json   # captured 2026-12-09
+├── fixtures/claude-console-prepaid-credits.json            # captured 2026-12-09, with grant
+├── fixtures/claude-console-prepaid-credits-overdrawn.json  # captured 2026-12-09, overdrawn
 ├── test_claude_console.py
 ├── test_antigravity.py, test_agy_secret.py, test_chatgpt_pro.py, test_openrouter.py  # call sites
 README.md, AGENTS.md             # provider tables and setup
@@ -86,6 +88,6 @@ README.md, AGENTS.md             # provider tables and setup
 
 - `just test-file tests/test_claude_console.py` — captured-response parsing, availability, failure modes.
 - `just test-file` on each touched existing test file — signature change.
-- Live: `uv run pytest -m live tests/test_claude_console.py` with Chromium signed in to platform.claude.com; compare the first row with the dashboard.
+- Live: `just test-live tests/test_claude_console.py` with Chromium signed in to platform.claude.com; compare the first row with the dashboard and record the two figures in the run's evidence.
 
 skipped: ceremony — separate research.md, data-model.md, contracts/, quickstart.md; their content is the sections above.
