@@ -6,7 +6,7 @@
 
 ## Summary
 
-Add a `claude-console` provider that reads the Chromium session cookies of `platform.claude.com`, selects the first readable organization with the `api` capability, reads its prepaid credits, and returns a total-balance row followed by one row per credit grant. Availability follows the total balance; to make that possible, `UsageProvider.availability` receives the raw provider data as well as the rows.
+Add a `claude-console` provider that reads the Chromium session cookies of `platform.claude.com`, selects the one organization with the `api` capability, reads its prepaid credits, and returns a total-balance row followed by one row per credit grant. Availability follows the total balance; to make that possible, `UsageProvider.availability` receives the raw provider data as well as the rows.
 
 ## Technical Context
 
@@ -36,7 +36,7 @@ The constitution defers to AGENTS.md, CONTRIBUTING.md and README.md.
 | --- | --- |
 | Providers inherit `UsageProvider`, live in `providers/`, are registered in `registry.py` | `ClaudeConsoleProvider(ProviderAccount)` in `providers/claude_console.py`, exported from `providers/__init__.py`, added to `FIRST_PARTY_PROVIDER_CLASSES` |
 | TypedDicts for every boundary shape; `cast()` only at `resp.json()` | TypedDicts for the organization list entry, the credits response, a grant, and the raw snapshot |
-| No try/except except expected control flow on status codes | The only branch on an error is the HTTP 403 candidate skip, done by checking `status_code` before `raise_for_status()`; no exception is caught |
+| No try/except, no retry or recovery | No exception is caught; every HTTP error is raised |
 | No existence checks, no `.get` defaults | Hard key access throughout |
 | Provider test with captured real response, exact fields, one failure mode by exception type, no mocks | `tests/test_claude_console.py` with the captured response committed as a fixture |
 | README / AGENTS.md provider tables | Updated |
@@ -47,10 +47,10 @@ Result: pass. Re-checked after design: pass.
 
 - **Availability needs the balance.** `UsageProvider.availability(rows)` sees only rows; the total row's rounded percent cannot express "amount > 0" exactly (1 cent left of $200 rounds to 100%). Decision: change the base signature to `availability(self, raw: ProviderRaw, rows)` (the alias `saved_resets` already uses; overrides use their provider's raw TypedDict), pass `raw` from `collect_snapshot`, and update the three existing overrides (antigravity, chatgpt_pro, openrouter) and their test call sites to pass `raw`. This is one general mechanism; `metadata(raw, rows)` already has the same shape. Rejected: storing the raw response on the instance during collection (hidden state; availability then untestable without a live fetch).
 - **Endpoints**: module constants in `providers/claude_console.py` (`https://platform.claude.com/api/organizations` and `.../{uuid}/prepaid/credits`), as `providers/claude.py` keeps `CLAUDE_USAGE_URL`. No config section: the spec adds no setting.
-- **Cookies**: `browser_cookie3.chromium(domain_name=self.cookie_domain)`, where the class attribute `cookie_domain = "platform.claude.com"` lets the rejected-session test point at a domain with no cookies, yields the cookies, collected into a name→value dict passed to `requests` as `cookies=`; a browser `User-Agent` and `Accept: application/json` header as in the Ollama provider.
-- **Organization selection**: a module function `api_organizations(orgs)` returns the entries whose `capabilities` contain `"api"`, in order. `fetch_raw` requests credits for each; `status_code == 403` moves to the next; otherwise `raise_for_status()` and return. After the loop, the last 403 response's `raise_for_status()` raises; with no candidate at all, `ValueError`.
+- **Cookies**: `browser_cookie3.chromium(domain_name=CONSOLE_COOKIE_DOMAIN)` (module constant `platform.claude.com`) yields the cookies, collected into a name→value dict passed to `requests` as `cookies=`; a browser `User-Agent` and `Accept: application/json` header as in the Ollama provider.
+- **Organization selection**: `fetch_raw` unpacks the single organization whose `capabilities` contain `"api"` (`ValueError` when there is not exactly one), requests its credits and calls `raise_for_status()`.
 - **Money**: `minor / 10**exponent` formatted with `exponent` decimals; prefix `$` when `currency == "USD"`, else `"<currency> "`. Exponent from `balance.credits.exponent`.
-- **Overdrawn balance**: `amount` ≤ 0 gives the total row percent 100 and no grant rows when none are listed; `amount` > 0 with no grants raises `ValueError`. Negative money is written `-$3.04`.
+- **Overdrawn balance**: `amount` ≤ 0 gives the total row percent 100 and no grant rows when none are listed. Negative money is written `-$3.04`. The currency is asserted to be USD.
 - **Expiry text**: `datetime.fromisoformat(expires_at).date().isoformat()`; null expiry omits the clause.
 
 ## Data model

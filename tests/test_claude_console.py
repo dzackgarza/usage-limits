@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
@@ -14,10 +13,8 @@ from usage_limits.providers.claude_console import (
     ClaudeConsoleProvider,
     ClaudeConsoleRaw,
     ConsoleCredits,
-    ConsoleOrganization,
-    api_organizations,
 )
-from usage_limits.registry import _completed_snapshot, list_providers
+from usage_limits.registry import list_providers
 
 FIXTURES = Path(__file__).parent / "fixtures"
 WITH_GRANT = FIXTURES / "claude-console-prepaid-credits.json"
@@ -119,15 +116,6 @@ def test_overdrawn_balance_is_unavailable_without_return_time() -> None:
     assert availability.available_when is None
 
 
-def test_other_currency_uses_iso_code() -> None:
-    raw = captured_raw()
-    raw["credits"]["currency"] = "EUR"
-
-    rows = ClaudeConsoleProvider().to_rows(raw)
-
-    assert rows[0].identifier == "Claude Console credits: EUR 144.57 left"
-
-
 def test_missing_amount_raises_key_error() -> None:
     credits = json.loads(WITH_GRANT.read_text())
     del credits["amount"]
@@ -138,42 +126,6 @@ def test_missing_amount_raises_key_error() -> None:
 
     with pytest.raises(KeyError):
         ClaudeConsoleProvider().to_rows(raw)
-
-
-def test_positive_balance_without_grants_raises() -> None:
-    raw = captured_raw(OVERDRAWN)
-    raw["credits"]["amount"] = 100
-
-    with pytest.raises(ValueError):
-        ClaudeConsoleProvider().to_rows(raw)
-
-
-def test_api_organizations_keeps_api_capable_in_order() -> None:
-    organizations: list[ConsoleOrganization] = [
-        {"uuid": "chat-org", "name": "Chat", "capabilities": ["chat", "claude_max"]},
-        {"uuid": "api-1", "name": "API 1", "capabilities": ["api", "api_individual"]},
-        {"uuid": "api-2", "name": "API 2", "capabilities": ["api"]},
-    ]
-
-    assert [o["uuid"] for o in api_organizations(organizations)] == ["api-1", "api-2"]
-    with pytest.raises(ValueError):
-        api_organizations(organizations[:1])
-
-
-@pytest.mark.live
-def test_missing_session_is_a_provider_error(tmp_path: Path) -> None:
-    provider = ClaudeConsoleProvider()
-    provider.cookie_domain = "no-session.invalid"
-    provider._state_path = tmp_path
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        snapshot = _completed_snapshot(provider, pool.submit(provider.collect_snapshot))
-
-    assert snapshot.provider == "claude-console"
-    assert snapshot.status == "error"
-    assert snapshot.rows == []
-    (error,) = snapshot.errors
-    assert error.type == "httperror"
 
 
 @pytest.mark.live

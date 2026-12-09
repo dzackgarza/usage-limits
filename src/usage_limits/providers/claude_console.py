@@ -11,6 +11,7 @@ from pydantic import JsonValue
 from usage_limits.base import ProviderAccount
 from usage_limits.table import ModelAvailability, UsageRow
 
+CONSOLE_COOKIE_DOMAIN = "platform.claude.com"
 CONSOLE_ORGANIZATIONS_URL = "https://platform.claude.com/api/organizations"
 CONSOLE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
@@ -58,21 +59,9 @@ class ClaudeConsoleRaw(TypedDict):
     credits: ConsoleCredits
 
 
-def api_organizations(
-    organizations: list[ConsoleOrganization],
-) -> list[ConsoleOrganization]:
-    candidates = [org for org in organizations if "api" in org["capabilities"]]
-    if not candidates:
-        raise ValueError("No Claude Console organization has the api capability")
-    return candidates
-
-
-def _money(minor: int, exponent: int, currency: str) -> str:
+def _money(minor: int, exponent: int) -> str:
     sign = "-" if minor < 0 else ""
-    value = f"{abs(minor) / 10**exponent:.{exponent}f}"
-    if currency == "USD":
-        return f"{sign}${value}"
-    return f"{sign}{currency} {value}"
+    return f"{sign}${abs(minor) / 10**exponent:.{exponent}f}"
 
 
 def _grants(credits: ConsoleCredits) -> list[ConsoleGrant]:
@@ -89,7 +78,6 @@ class ClaudeConsoleProvider(ProviderAccount):
     slug = "claude-console"
     name = "Claude Console"
     state_dir = "claude_console_usage"
-    cookie_domain = "platform.claude.com"
 
     def provider_name(self) -> str:
         return self.name
@@ -98,7 +86,7 @@ class ClaudeConsoleProvider(ProviderAccount):
         from browser_cookie3 import chromium
 
         cookies: dict[str, str] = {}
-        for cookie in chromium(domain_name=self.cookie_domain):
+        for cookie in chromium(domain_name=CONSOLE_COOKIE_DOMAIN):
             assert cookie.value is not None
             cookies[cookie.name] = cookie.value
         return cookies
@@ -112,48 +100,37 @@ class ClaudeConsoleProvider(ProviderAccount):
             timeout=30,
         )
         response.raise_for_status()
-        candidates = api_organizations(
-            cast(list[ConsoleOrganization], response.json())
+        organizations = cast(list[ConsoleOrganization], response.json())
+        (org,) = [o for o in organizations if "api" in o["capabilities"]]
+        credits = requests.get(
+            f"{CONSOLE_ORGANIZATIONS_URL}/{org['uuid']}/prepaid/credits",
+            cookies=cookies,
+            headers=CONSOLE_HEADERS,
+            timeout=30,
         )
-        refused: requests.Response | None = None
-        for org in candidates:
-            credits = requests.get(
-                f"{CONSOLE_ORGANIZATIONS_URL}/{org['uuid']}/prepaid/credits",
-                cookies=cookies,
-                headers=CONSOLE_HEADERS,
-                timeout=30,
-            )
-            if credits.status_code == 403:
-                refused = credits
-                continue
-            credits.raise_for_status()
-            return {
-                "organization": {"uuid": org["uuid"], "name": org["name"]},
-                "credits": cast(ConsoleCredits, credits.json()),
-            }
-        assert refused is not None
-        refused.raise_for_status()
-        raise AssertionError("HTTP 403 response did not raise")
+        credits.raise_for_status()
+        return {
+            "organization": {"uuid": org["uuid"], "name": org["name"]},
+            "credits": cast(ConsoleCredits, credits.json()),
+        }
 
     def to_rows(self, raw: ClaudeConsoleRaw) -> list[UsageRow]:
         credits = raw["credits"]
-        currency = credits["currency"]
+        assert credits["currency"] == "USD"
         exponent = credits["balance"]["credits"]["exponent"]
         amount = credits["amount"]
         grants = _grants(credits)
         if amount <= 0:
             total_pct = 100.0
-        elif grants:
+        else:
             total_pct = _pct_used(
                 sum(g["granted_amount_minor_units"] for g in grants),
                 sum(g["remaining_amount_minor_units"] for g in grants),
             )
-        else:
-            raise ValueError("Claude Console balance is positive with no credit grant")
         rows = [
             UsageRow(
                 identifier=(
-                    f"Claude Console credits: {_money(amount, exponent, currency)} left"
+                    f"Claude Console credits: {_money(amount, exponent)} left"
                 ),
                 pct_used=total_pct,
                 reset_at=None,
@@ -164,8 +141,8 @@ class ClaudeConsoleProvider(ProviderAccount):
             remaining = grant["remaining_amount_minor_units"]
             identifier = (
                 f"Claude Console {grant['name']}: "
-                f"{_money(remaining, exponent, currency)} of "
-                f"{_money(granted, exponent, currency)} left"
+                f"{_money(remaining, exponent)} of "
+                f"{_money(granted, exponent)} left"
             )
             expires_at = grant["expires_at"]
             if expires_at is not None:

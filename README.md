@@ -95,8 +95,8 @@ the service marks `usable_now`. The grant block requires the Claude Code client 
 Reads the prepaid API credit balance of the Claude Console organization, the figure
 that https://platform.claude.com/dashboard shows. It uses the Chromium session
 cookies of `platform.claude.com`; API keys and the Claude Code OAuth token cannot
-read this balance. The provider lists the session's organizations, takes those with
-the `api` capability in listed order, and uses the first whose credits it may read.
+read this balance. The provider lists the session's organizations and reads the one
+with the `api` capability.
 
 The first row is the total balance, for example `Claude Console credits: $144.57 left`.
 Its percentage is the share of the listed credit grants already used, or 100 when the

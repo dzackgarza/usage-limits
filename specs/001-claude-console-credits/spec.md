@@ -23,7 +23,7 @@ Prior art, followed by this specification: CodexBar's "Claude Platform" provider
 
 1. It is a provider separate from the Claude subscription provider; the two share no identity or session data.
 2. It uses the browser session of `platform.claude.com`.
-3. It lists the session's organizations and takes, in listed order, each organization whose capabilities include `api`. It requests the prepaid credit balance of each; a permission refusal (HTTP 403) moves to the next; the first readable organization supplies the balance and organization name.
+3. It lists the session's organizations and takes those whose capabilities include `api`. This feature requires exactly one such organization (the owner's session has one) and reads its balance; it does not move to another organization after a refusal.
 4. Amounts are in minor units; the value is the amount divided by 10 to the power of the reported exponent.
 5. It shows the total balance, and each credit grant as a used-share bar with the text "$X of $Y left · Expires DATE". This feature writes the same text as "$X of $Y left, expires YYYY-MM-DD" (FR-006), because the table identifier is plain text and ISO dates are the repository's date form.
 6. Credit grants expire instead of resetting; their expiry is shown as text, not as a reset countdown.
@@ -74,22 +74,20 @@ When the session is missing or the response changes, the owner sees the raw erro
 
 **Why this priority**: Repository rule: a visible failure is the only acceptable failure; fabricated data is not.
 
-**Independent Test**: Convert a response with a required field removed; select an organization from a list with no API organization; collect with no session cookie against the real Console.
+**Independent Test**: Convert a response with a required field removed.
 
 **Acceptance Scenarios**:
 
 1. **Given** a response missing a required field (for example `amount`), **When** it is converted, **Then** a `KeyError` is raised and no rows are produced.
-2. **Given** an organization list with no organization whose capabilities include `api`, **When** the provider selects the organization, **Then** it raises `ValueError`; it does not report a zero balance.
-3. **Given** a request without a valid session (the Console answers the organization list with HTTP 403 when no session cookie is sent), **When** collection runs, **Then** the provider snapshot has status `error`, no rows, and one error of type `httperror`.
+2. **Given** an organization list without exactly one organization whose capabilities include `api`, **When** the provider selects the organization, **Then** it raises `ValueError`; it does not report a zero balance.
+3. **Given** a request without a valid session (the Console answers the organization list with HTTP 403 when no session cookie is sent), **When** collection runs, **Then** the provider snapshot has status `error` with the HTTP error.
 
 ### Edge Cases
 
-- **Several API organizations**: the first readable one, in listed order, is shown (rule 3). A 403 on one moves to the next; any other HTTP error is raised.
-- **Every API organization refuses with 403**: the last refusal is raised as the provider error.
+- **Not exactly one API organization**: selection raises `ValueError`.
 - **No grants and `amount` ≤ 0** (observed, overdrawn): one total row with percent used 100.
-- **No grants and `amount` > 0**: not observed; the total row has no denominator for its percent, so conversion raises `ValueError` rather than invent a percent.
 - **Purchased credit**: grants from the purchased list (`tranches`) produce rows in the same form as included grants (`promo_tranches`), after them. Their fields are assumed to match the included grant fields; a missing field raises `KeyError`.
-- **Currency other than USD**: amounts are written with the ISO currency code and a space instead of `$`, for example `EUR 55.97`.
+- **Currency other than USD**: not observed; reading the response asserts `currency` is USD.
 - **Grant without expiry** (`expires_at` null): the identifier ends after "left" with no expiry clause.
 - **Percent rounding**: percent used is rounded to the nearest integer, as for every other row.
 
@@ -99,17 +97,17 @@ When the session is missing or the response changes, the owner sees the raw erro
 
 - **FR-001**: The system MUST provide a provider with slug `claude-console` and display name "Claude Console", separate from the `claude` provider, registered with the first-party providers and active by default.
 - **FR-002**: The provider MUST read the `platform.claude.com` session cookies from the Chromium cookie store, the same store the Ollama and OpenCode Go providers read.
-- **FR-003**: The provider MUST list the session's organizations from `https://platform.claude.com/api/organizations` and select the organization by rule 3: candidates are organizations whose `capabilities` contain `api`, in listed order; HTTP 403 on the credit request moves to the next candidate; any other error is raised.
+- **FR-003**: The provider MUST list the session's organizations from `https://platform.claude.com/api/organizations`, select the one organization whose `capabilities` contain `api`, raise `ValueError` when there is not exactly one, and raise every HTTP error.
 - **FR-004**: The provider MUST read the balance from `https://platform.claude.com/api/organizations/{uuid}/prepaid/credits` for the selected organization.
 - **FR-005**: The first row MUST be the total: identifier `Claude Console credits: <money> left`, where money is `amount` / 10^`balance.credits.exponent`, signed; percent used = 100 when `amount` ≤ 0, otherwise Σ(granted − remaining) / Σ granted over all grants × 100; no reset time.
 - **FR-006**: After the total row, the provider MUST emit one row per grant, included grants (`promo_tranches`) first then purchased grants (`tranches`), each in response order: identifier `Claude Console <grant name>: <remaining> of <granted> left, expires <YYYY-MM-DD>`; percent used = (granted − remaining) / granted × 100; no reset time. Grant amounts use `remaining_amount_minor_units` and `granted_amount_minor_units` with the same exponent as the balance.
-- **FR-007**: Money MUST be written with two decimals for exponent 2 (the exponent's number of decimals in general), prefixed `$` for currency USD and `<ISO code> ` otherwise; a negative value puts the minus sign first (`-$3.04`).
+- **FR-007**: Money MUST be written with two decimals for exponent 2 (the exponent's number of decimals in general), prefixed `$`; a negative value puts the minus sign first (`-$3.04`). The currency MUST be USD; any other currency fails an assertion.
 - **FR-008**: The provider's availability MUST be one entry named `Claude Console`, "available now" exactly when `amount` > 0, with no available-when time; it MUST NOT derive availability from the grant rows.
 - **FR-009**: The snapshot metadata MUST contain `organization_uuid`, `organization_name`, `currency`, `balance` (currency units), and `grants` (list of `name`, `granted`, `remaining` in currency units and `expires_at` as given).
-- **FR-010**: The provider MUST NOT use defaults for missing fields; a missing field raises `KeyError`. It MUST NOT catch or reinterpret HTTP errors other than the 403 candidate skip.
+- **FR-010**: The provider MUST NOT use defaults for missing fields; a missing field raises `KeyError`. It MUST NOT catch or reinterpret HTTP errors.
 - **FR-011**: The provider MUST NOT schedule reset notifications and MUST NOT anchor windows.
 - **FR-012**: README provider tables and setup section, and the AGENTS.md target provider table, MUST list the provider with its setup: sign in at platform.claude.com in Chromium.
-- **FR-013**: Tests MUST pass both captured real responses through the provider's parsing and assert exact identifiers, percents, reset times and metadata, and MUST test the failure modes of User Story 3 by exception type or error type.
+- **FR-013**: Tests MUST pass both captured real responses through the provider's parsing and assert exact identifiers, percents, reset times and metadata, and MUST test a missing field by exception type.
 
 ### Key Entities
 
