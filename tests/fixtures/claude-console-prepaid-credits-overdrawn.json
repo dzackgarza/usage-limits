@@ -1,0 +1,25 @@
+{
+  "amount": -304,
+  "currency": "USD",
+  "balance": {
+    "money": null,
+    "credits": {
+      "amount_minor": 0,
+      "exponent": 2
+    }
+  },
+  "balance_credits": 0,
+  "amount_without_scoped_credits": -304,
+  "auto_reload_settings": null,
+  "auto_reload_disabled_reason": null,
+  "auto_reload_stripe_error_code": null,
+  "pending_invoice_amount_cents": null,
+  "last_paid_purchase_cents": null,
+  "expiry_policy_months": null,
+  "credit_expiry_policy": null,
+  "auto_reload_terms_banner": null,
+  "tranches": [],
+  "promo_tranches": [],
+  "next_expires_at": null,
+  "past_credits": null
+}

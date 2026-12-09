@@ -97,7 +97,9 @@ class UsageProvider(ABC):
         ]
         return max(reset_times) if reset_times else None
 
-    def availability(self, rows: list[UsageRow]) -> list[ModelAvailability]:
+    def availability(
+        self, raw: ProviderRaw, rows: list[UsageRow]
+    ) -> list[ModelAvailability]:
         """Return normalized provider availability entries."""
         available_now = self._available_now(rows)
         available_when = None if available_now else self._available_when(rows)
@@ -145,7 +147,7 @@ class UsageProvider(ABC):
             display_name=self.name,
             status="ok",
             rows=rows,
-            availability=self.availability(rows),
+            availability=self.availability(raw, rows),
             saved_resets=self.saved_resets(raw, at=datetime.now(UTC)),
             metadata=meta,
         )
@@ -289,10 +291,6 @@ class UsageProvider(ABC):
         """Return the path to a named provider state file."""
         return self._state_path / f"{name}.json"
 
-    # ------------------------------------------------------------------
-    # Caching
-    # ------------------------------------------------------------------
-
     _last_updated: datetime | None = None
 
     def _get_cache_path(self) -> Path:
@@ -315,8 +313,7 @@ class UsageProvider(ABC):
         try:
             data = json.loads(path.read_text())
         except json.JSONDecodeError:
-            return None  # truncated/corrupt cache — treat as a miss, refetch
-        # Error entries are always a cache miss — force a live fetch
+            return None
         if "error_type" in data:
             return None
         last_updated = datetime.fromisoformat(data["last_updated"])
@@ -325,10 +322,10 @@ class UsageProvider(ABC):
             and (datetime.now(UTC) - last_updated).total_seconds()
             >= self.cache_ttl_seconds
         ):
-            return None  # stale
+            return None
         raw = data.get("raw")
         if raw is None:
-            return None  # cached error, no data to return
+            return None
         return raw, last_updated
 
     def _write_cache(self, raw: Any) -> datetime:

@@ -202,6 +202,7 @@ Checkmarks indicate implemented + tested.
 | Antigravity | ✅ | builtin |
 | Agy Secret Pool | ⬜️ | disabled (listed in `INACTIVE_PROVIDERS`); shares Antigravity credentials |
 | Claude Code | ✅ | builtin |
+| Claude Console | ✅ | Chromium cookie → `/api/organizations` → `prepaid/credits` |
 | Codex | ✅ | builtin |
 | Copilot | ✅ | `gh auth token` → `GET /copilot_internal/user` |
 | Windsurf | :x: | archived — free tier unusable, constant "high demand" errors |

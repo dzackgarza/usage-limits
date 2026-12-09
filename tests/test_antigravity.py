@@ -99,7 +99,7 @@ def test_antigravity_availability_reflects_exhausted_pool() -> None:
         (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
     )
     rows = provider.to_rows(raw)
-    avail = {a.name: a for a in provider.availability(rows)}
+    avail = {a.name: a for a in provider.availability(raw, rows)}
 
     assert avail["Antigravity: Gemini"].available_now is True
     assert avail["Antigravity: Claude/GPT"].available_now is False

@@ -54,6 +54,7 @@ field in `usage-limits providers list --json` is false.
 | Antigravity | Local OAuth | Run `usage-limits login antigravity` |
 | Agy Secret Pool | Archived; inactive by default | Run `usage-limits --provider agy-secret-pool` to collect explicitly |
 | Claude Code | App-owned subscription OAuth | Run `usage-limits login claude` |
+| Claude Console | Cookie session, prepaid credit balance | Sign in at platform.claude.com in Chromium |
 | Codex | Local OAuth | Run `usage-limits login codex` (or `codex login`) |
 | ChatGPT Pro | Estimated message counts from ChatGPT history | Run `codex login`, then `usage-limits` |
 | Copilot | GitHub CLI token | Run `gh auth login` |
@@ -88,6 +89,28 @@ the service marks `usable_now`. The grant block requires the Claude Code client 
 - **Setup**: Run `usage-limits login claude` and complete the browser-based OAuth flow.
 
 - **File**: `~/.config/usage-limits/credentials/claude/default.json`
+
+### Claude Console
+
+Reads the prepaid API credit balance of the Claude Console organization, the figure
+that https://platform.claude.com/dashboard shows. It uses the Chromium session
+cookies of `platform.claude.com`; API keys and the Claude Code OAuth token cannot
+read this balance. The provider lists the session's organizations, takes those with
+the `api` capability in listed order, and uses the first whose credits it may read.
+
+The first row is the total balance, for example `Claude Console credits: $144.57 left`.
+Its percentage is the share of the listed credit grants already used, or 100 when the
+balance is zero or negative. Each credit grant then has its own row, for example
+`Claude Console API credit (Ultra): $144.56 of $200.00 left, expires 2026-12-19`.
+Grants expire rather than reset, so no row has a reset time. The provider counts as
+available while the total balance is above zero. JSON metadata holds the organization,
+currency, balance and grants.
+
+These are undocumented Console endpoints and may change without notice.
+
+- **Setup**: Sign in at [platform.claude.com](https://platform.claude.com) in Chromium.
+
+- **No local file to configure**: the cookie is read from the Chromium cookie store.
 
 ### Codex
 

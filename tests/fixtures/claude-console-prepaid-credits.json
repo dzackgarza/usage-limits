@@ -1,0 +1,88 @@
+{
+  "amount": 14457,
+  "currency": "USD",
+  "balance": {
+    "money": null,
+    "credits": {
+      "amount_minor": 14457,
+      "exponent": 2
+    }
+  },
+  "balance_credits": 144,
+  "amount_without_scoped_credits": 0,
+  "auto_reload_settings": null,
+  "auto_reload_disabled_reason": null,
+  "auto_reload_stripe_error_code": null,
+  "pending_invoice_amount_cents": null,
+  "last_paid_purchase_cents": null,
+  "expiry_policy_months": null,
+  "credit_expiry_policy": null,
+  "auto_reload_terms_banner": null,
+  "tranches": [],
+  "promo_tranches": [
+    {
+      "remaining_amount_minor_units": 14456,
+      "currency": "USD",
+      "expires_at": "2026-12-19T00:00:00Z",
+      "shown_expires_at": null,
+      "granted_amount_minor_units": 20000,
+      "granted_at": "2026-11-16T03:29:47.485000Z",
+      "remaining": {
+        "money": null,
+        "credits": {
+          "amount_minor": 14456,
+          "exponent": 2
+        }
+      },
+      "granted": {
+        "money": null,
+        "credits": {
+          "amount_minor": 20000,
+          "exponent": 2
+        }
+      },
+      "program_id": "subscription_api_credit",
+      "name": "API credit (Ultra)",
+      "id": "97a7d144-f11b-42a2-a66f-f1913daa1a48",
+      "scope": {
+        "kind": "scoped",
+        "applies_to": [
+          {
+            "product": "agent_sdk",
+            "model_family": null,
+            "model_version": null
+          },
+          {
+            "product": "api",
+            "model_family": null,
+            "model_version": null
+          },
+          {
+            "product": "batch",
+            "model_family": null,
+            "model_version": null
+          },
+          {
+            "product": "console",
+            "model_family": null,
+            "model_version": null
+          },
+          {
+            "product": "managed-agents",
+            "model_family": null,
+            "model_version": null
+          },
+          {
+            "product": "managed-agents-onprem",
+            "model_family": null,
+            "model_version": null
+          }
+        ]
+      },
+      "limited_use": true,
+      "spend_order": 0
+    }
+  ],
+  "next_expires_at": "2026-12-19T00:00:00Z",
+  "past_credits": null
+}

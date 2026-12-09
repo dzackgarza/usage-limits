@@ -74,7 +74,6 @@ def test_captured_history_counts_completed_pro_messages() -> None:
 
 
 def test_serial_tool_continuations_share_interaction() -> None:
-    # Minimal structural example from issue 3436's two-final interaction.
     def message(key: str, role: str, *, final: bool) -> Message:
         return Message(
             id=key,
@@ -113,7 +112,6 @@ def test_serial_tool_continuations_share_interaction() -> None:
     assert len(finals) == 2
     assert len({final.group for final in finals.values()}) == 1
 
-    # A regenerated answer introduces a second visible branch.
     nodes["user"].children.append("alternate")
     graph.mapping["alternate"] = Node(
         parent="user",
@@ -149,7 +147,7 @@ def test_history_range_does_not_assert_exhaustion() -> None:
     assert "Estimated" in row.identifier
     assert not row.is_exhausted
     assert row.reset_at is None
-    assert provider.availability([row]) == []
+    assert provider.availability(raw, [row]) == []
 
     ledger.finals = {
         key: final.model_copy(update={"group": key})
@@ -187,7 +185,7 @@ def test_server_reset_anchors_window_and_blocked_access() -> None:
     (row,) = provider.to_rows(raw)
     assert row.is_exhausted
     assert row.reset_at == reset
-    (availability,) = provider.availability([row])
+    (availability,) = provider.availability(raw, [row])
     assert not availability.available_now
     assert availability.available_when == reset
 

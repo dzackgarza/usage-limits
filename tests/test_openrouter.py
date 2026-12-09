@@ -34,7 +34,7 @@ def test_provider_reported_daily_limit() -> None:
     assert row.reset_at == RESET_AT
     assert not row.is_exhausted
     assert provider.metadata(raw, [row])["remaining"] == 30
-    assert provider.availability([row]) == []
+    assert provider.availability(raw, [row]) == []
 
 
 @pytest.mark.parametrize(
@@ -74,7 +74,7 @@ def test_daily_policy_boundaries(
     assert row.is_exhausted == (remaining == 0)
     assert row.reset_at == RESET_AT
     assert provider.metadata(raw, [row])["limit"] == limit
-    assert provider.availability([row]) == []
+    assert provider.availability(raw, [row]) == []
 
 
 def test_missing_quota_data_fails() -> None:

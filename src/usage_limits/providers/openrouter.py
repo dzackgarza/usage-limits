@@ -105,7 +105,9 @@ class OpenRouterProvider(ProviderAccount):
             "scope": "free-model daily policy; enforcement exemptions not reported",
         }
 
-    def availability(self, rows: list[UsageRow]) -> list[ModelAvailability]:
+    def availability(
+        self, raw: OpenRouterRaw, rows: list[UsageRow]
+    ) -> list[ModelAvailability]:
         """The policy counter cannot determine account or model availability."""
         return []
 

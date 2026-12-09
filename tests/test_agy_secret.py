@@ -47,7 +47,7 @@ def test_agy_secret_reuses_pooled_parsing_with_own_label() -> None:
     by_id = {r.identifier: r for r in rows}
     assert "Gemini Models (Weekly)" in by_id
 
-    names = {a.name for a in secret.availability(rows)}
+    names = {a.name for a in secret.availability(raw, rows)}
     assert "Agy Secret Pool: Gemini" in names
     assert not any(n.startswith("Antigravity:") for n in names)
 

@@ -255,7 +255,9 @@ class AntigravityAccount(ProviderAccount):
         rows.sort(key=lambda r: self._model_sort_key(r.identifier))
         return rows
 
-    def availability(self, rows: list[UsageRow]) -> list[ModelAvailability]:
+    def availability(
+        self, raw: AntigravityRaw, rows: list[UsageRow]
+    ) -> list[ModelAvailability]:
         families: list[tuple[str, tuple[str, ...]]] = [
             ("Gemini", ("gemini",)),
             ("Claude/GPT", ("claude", "gpt")),

@@ -506,9 +506,11 @@ class ChatGPTProProvider(ProviderAccount):
     def notify_always(self, rows: list[UsageRow]) -> None:
         pass
 
-    def availability(self, rows: list[UsageRow]) -> list[ModelAvailability]:
+    def availability(
+        self, raw: ProUsage, rows: list[UsageRow]
+    ) -> list[ModelAvailability]:
         if any(row.is_exhausted for row in rows):
-            return super().availability(rows)
+            return super().availability(raw, rows)
         return []
 
     def fetch_raw(self) -> ProUsage:

@@ -80,7 +80,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 
 1. **Given** a response missing a required field (for example `amount`), **When** it is converted, **Then** a `KeyError` is raised and no rows are produced.
 2. **Given** an organization list with no organization whose capabilities include `api`, **When** the provider selects the organization, **Then** it raises `ValueError`; it does not report a zero balance.
-3. **Given** a request without a valid session (the Console answers the organization list with HTTP 403 when no session cookie is sent), **When** collection runs, **Then** the provider snapshot has status `error`, no rows, and one error of type `httperror`. Other providers keep their own snapshots because the shared collection code (`registry.collect_all`) runs each provider in its own future and turns each failure into that provider's own error snapshot; this feature does not change that code and adds no test of it.
+3. **Given** a request without a valid session (the Console answers the organization list with HTTP 403 when no session cookie is sent), **When** collection runs, **Then** the provider snapshot has status `error`, no rows, and one error of type `httperror`.
 
 ### Edge Cases
 
@@ -124,7 +124,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 - **SC-001**: With a signed-in Chromium session, `usage-limits` shows a Claude Console row whose dollar figure equals the dashboard's credit balance at that time.
 - **SC-002**: `usage-limits --json` gives the same balance in the provider's metadata.
 - **SC-003**: Each credit grant appears as a row with its dollars left, granted amount and expiry date; an overdrawn balance with no grants appears as one negative total row.
-- **SC-004**: A signed-out session shows an error in the Claude Console panel and leaves every other provider's rows unchanged.
+- **SC-004**: A signed-out session shows an error in the Claude Console panel.
 
 ## Assumptions
 
@@ -133,6 +133,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 - **Default: month-to-date spend is not shown.** Not requested.
 - **Default: `usage-limits doctor` is unchanged.** It has no checks for the other cookie providers.
 - **Default: no dedicated `usage-claude-console` script.** `usage-limits --provider claude-console` selects it; not every provider has a script.
+- **Other providers on failure**: existing collection code (`registry.collect_all`) already runs each provider in its own future and turns each failure into that provider's own error snapshot; this feature does not change it.
 - **The Console endpoints are undocumented** and may change; a change shows as a raised error, per FR-010.
 - **Dashboard figure when overdrawn**: the total uses `amount` (signed), not `balance.credits.amount_minor`. Observed 2026-12-09: with `amount` -304 and `balance.credits.amount_minor` 0, the dashboard's "Organization credits" card showed "-$3.04". CodexBar also uses `amount` (rule 4).
 - **Expired grants**: the endpoint is assumed to drop them (the response carries `next_expires_at` and `past_credits`); if one stays listed it is shown as a row.
