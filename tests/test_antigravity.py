@@ -13,15 +13,34 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from usage_limits.auth.store import CredentialStore
 from usage_limits.base import ProviderAccount
-from usage_limits.providers.antigravity import AntigravityAccount
+from usage_limits.contracts import CreditBalance
+from usage_limits.providers.antigravity import (
+    AntigravityAccount,
+    AntigravityRaw,
+    LoadCodeAssistResponse,
+    antigravity_raw,
+)
 from usage_limits.registry import collect_all
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
+
+def captured_load_code_assist() -> LoadCodeAssistResponse:
+    return cast(
+        LoadCodeAssistResponse,
+        json.loads((FIXTURE_DIR / "antigravity-load-code-assist.json").read_text()),
+    )
+
+
+def captured_raw(summary_fixture: str) -> AntigravityRaw:
+    summary = json.loads((FIXTURE_DIR / summary_fixture).read_text())
+    return antigravity_raw(captured_load_code_assist(), summary)
 
 
 def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
@@ -34,9 +53,7 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
     limit rather than its own raw remainingFraction.
     """
     provider = AntigravityAccount(account_id="test@example.com")
-    raw = json.loads(
-        (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
-    )
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
     rows = provider.to_rows(raw)
     by_id = {r.identifier: r for r in rows}
 
@@ -63,9 +80,7 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
 def test_antigravity_permodel_shape() -> None:
     """Older per-model plans render one row per model label, all available here."""
     provider = AntigravityAccount(account_id="test@example.com")
-    raw = json.loads(
-        (FIXTURE_DIR / "antigravity-quota-summary-permodel.json").read_text()
-    )
+    raw = captured_raw("antigravity-quota-summary-permodel.json")
     rows = provider.to_rows(raw)
     ids = {r.identifier for r in rows}
 
@@ -77,9 +92,11 @@ def test_antigravity_permodel_shape() -> None:
 
 def test_antigravity_quota_summary_request_uses_load_code_assist_project() -> None:
     """The quota summary request is scoped by the project returned from loadCodeAssist."""
-    assert AntigravityAccount._quota_summary_request(
-        {"cloudaicompanionProject": "speedy-ally-1jts2"}
-    ) == {"project": "speedy-ally-1jts2"}
+    load = captured_load_code_assist()
+    load["cloudaicompanionProject"] = "speedy-ally-1jts2"
+    assert AntigravityAccount._quota_summary_request(load) == {
+        "project": "speedy-ally-1jts2"
+    }
 
 
 @pytest.mark.live
@@ -95,9 +112,7 @@ def test_antigravity_load_code_assist_returns_project() -> None:
 def test_antigravity_availability_reflects_exhausted_pool() -> None:
     """availability() marks the exhausted Claude/GPT family unavailable, Gemini available."""
     provider = AntigravityAccount(account_id="test@example.com")
-    raw = json.loads(
-        (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
-    )
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
     rows = provider.to_rows(raw)
     avail = {a.name: a for a in provider.availability(raw, rows)}
 
@@ -155,3 +170,75 @@ def test_antigravity_produces_per_account_snapshots() -> None:
     for snap in antigravity_snaps:
         assert snap.account is not None
         assert "@" in snap.account
+
+
+def test_antigravity_credit_balance_from_captured_load_code_assist() -> None:
+    """The captured response omits creditAmount (proto3 zero), so the balance is 0."""
+    provider = AntigravityAccount(account_id="test@example.com")
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
+
+    assert provider.credit_balance(raw) == CreditBalance(
+        label="AI credits", amount=0, minimum_for_use=50
+    )
+
+
+def test_antigravity_credit_balance_reads_present_amount() -> None:
+    provider = AntigravityAccount(account_id="test@example.com")
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
+    raw["paid_tier"]["availableCredits"][0]["creditAmount"] = "1000"
+
+    assert provider.credit_balance(raw).amount == 1000
+
+
+def test_antigravity_raw_without_paid_tier_raises_key_error() -> None:
+    load = json.loads((FIXTURE_DIR / "antigravity-load-code-assist.json").read_text())
+    del load["paidTier"]
+    summary = json.loads(
+        (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
+    )
+
+    with pytest.raises(KeyError):
+        antigravity_raw(load, summary)
+
+
+def test_antigravity_credit_balance_without_google_one_entry_raises() -> None:
+    provider = AntigravityAccount(account_id="test@example.com")
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
+    raw["paid_tier"]["availableCredits"][0]["creditType"] = "OTHER"
+
+    with pytest.raises(ValueError):
+        provider.credit_balance(raw)
+
+
+def test_antigravity_credit_balance_without_minimum_raises_key_error() -> None:
+    provider = AntigravityAccount(account_id="test@example.com")
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
+    entry = cast(dict[str, str], raw["paid_tier"]["availableCredits"][0])
+    del entry["minimumCreditAmountForUsage"]
+
+    with pytest.raises(KeyError):
+        provider.credit_balance(raw)
+
+
+def test_antigravity_credit_balance_with_renamed_amount_raises() -> None:
+    provider = AntigravityAccount(account_id="test@example.com")
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
+    entry = cast(dict[str, str], raw["paid_tier"]["availableCredits"][0])
+    entry["balanceAmount"] = "1000"
+
+    with pytest.raises(ValueError):
+        provider.credit_balance(raw)
+
+
+@pytest.mark.live
+def test_antigravity_live_credit_balance_matches_load_code_assist() -> None:
+    """SC-001: the snapshot balance equals the live loadCodeAssist entry."""
+    (provider,) = AntigravityAccount.resolve_accounts()
+    load = provider._load_code_assist(provider._request_headers())
+    (entry,) = [
+        c for c in load["paidTier"]["availableCredits"] if c["creditType"] == "GOOGLE_ONE_AI"
+    ]
+    balance = provider.credit_balance(provider.fetch_raw())
+
+    assert balance.minimum_for_use == int(entry["minimumCreditAmountForUsage"])
+    assert balance.amount == (int(entry["creditAmount"]) if "creditAmount" in entry else 0)

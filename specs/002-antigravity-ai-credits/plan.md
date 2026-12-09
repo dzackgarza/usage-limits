@@ -49,7 +49,7 @@ The usage-limits constitution defers to AGENTS.md, CONTRIBUTING.md and README.md
 | Rule | Plan |
 | --- | --- |
 | TypedDicts at every boundary; `cast()` only at `resp.json()` | `PaidTier` and `AvailableCredit` TypedDicts; `AntigravityRaw` gains `paid_tier: PaidTier` |
-| No `.get` defaults, no existence checks | Hard indexing everywhere. The omitted `creditAmount` is read as the protocol encodes it (spec FR-004), and the key-set check makes a renamed field raise |
+| No `.get` defaults, no existence checks | Hard indexing everywhere except one place: spec FR-004 reads `creditAmount` with `"creditAmount" in entry`. This departs from the literal AGENTS.md rule "Do not check existence before access", because proto3 `omitempty` encodes 0 as an absent key. The key-set check makes a renamed field raise. The owner decision on the rule is recorded on issue #21 |
 | No try/except, fail loudly | No exception is caught. A missing key raises `KeyError`, and a wrong entry count raises `ValueError` |
 | Provider test with a captured real response and failure modes by exception type; no mocks | `tests/fixtures/antigravity-load-code-assist.json`, captured 2026-12-09 with the email redacted; new cases in `tests/test_antigravity.py` |
 | No code comments in changed files | Changed Python and TS files carry no comments. The SVG attribution is an XML comment in an asset (spec FR-013), not code |

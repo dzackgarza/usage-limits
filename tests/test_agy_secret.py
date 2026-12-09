@@ -16,10 +16,20 @@ import pytest
 
 from usage_limits.base import ProviderAccount
 from usage_limits.providers.agy_secret import AgySecretPoolAccount
-from usage_limits.providers.antigravity import AntigravityAccount
+from usage_limits.providers.antigravity import (
+    AntigravityAccount,
+    AntigravityRaw,
+    antigravity_raw,
+)
 from usage_limits.registry import FIRST_PARTY_PROVIDERS
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
+
+def captured_raw(summary_fixture: str) -> AntigravityRaw:
+    load = json.loads((FIXTURE_DIR / "antigravity-load-code-assist.json").read_text())
+    summary = json.loads((FIXTURE_DIR / summary_fixture).read_text())
+    return antigravity_raw(load, summary)
 
 
 def test_agy_secret_registered_and_gemini_cli_retired() -> None:
@@ -40,9 +50,7 @@ def test_agy_secret_targets_production_host() -> None:
 def test_agy_secret_reuses_pooled_parsing_with_own_label() -> None:
     """Inherits Antigravity's project-scoped bucket parsing with its own label."""
     secret = AgySecretPoolAccount(account_id="test@example.com")
-    raw = json.loads(
-        (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
-    )
+    raw = captured_raw("antigravity-quota-summary-pooled.json")
     rows = secret.to_rows(raw)
     by_id = {r.identifier: r for r in rows}
     assert "Gemini Models (Weekly)" in by_id

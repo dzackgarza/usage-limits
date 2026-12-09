@@ -36,15 +36,18 @@ import platform
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 import requests
 
 from usage_limits.base import ProviderAccount
+from usage_limits.contracts import CreditBalance
 from usage_limits.table import ModelAvailability, UsageRow
 
 WINDOW_LABELS: dict[str, str] = {"weekly": "Weekly", "5h": "5h"}
 ARCHITECTURE_LABELS = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+GOOGLE_ONE_AI = "GOOGLE_ONE_AI"
+AVAILABLE_CREDIT_KEYS = {"creditType", "creditAmount", "minimumCreditAmountForUsage"}
 
 
 class QuotaBucket(TypedDict, total=False):
@@ -63,12 +66,28 @@ class QuotaGroup(TypedDict, total=False):
     description: str
 
 
+class AvailableCredit(TypedDict):
+    creditType: str
+    minimumCreditAmountForUsage: str
+    creditAmount: NotRequired[str]
+
+
+class PaidTier(TypedDict):
+    availableCredits: list[AvailableCredit]
+
+
+class QuotaSummary(TypedDict):
+    groups: list[QuotaGroup]
+
+
 class AntigravityRaw(TypedDict):
     groups: list[QuotaGroup]
+    paid_tier: PaidTier
 
 
 class LoadCodeAssistResponse(TypedDict):
     cloudaicompanionProject: str
+    paidTier: PaidTier
 
 
 class LoadCodeAssistMetadata(TypedDict):
@@ -83,6 +102,35 @@ class LoadCodeAssistRequest(TypedDict):
 
 class RetrieveUserQuotaSummaryRequest(TypedDict):
     project: str
+
+
+def antigravity_raw(
+    load_response: LoadCodeAssistResponse, summary: QuotaSummary
+) -> AntigravityRaw:
+    return {"groups": summary["groups"], "paid_tier": load_response["paidTier"]}
+
+
+def google_one_ai_balance(paid_tier: PaidTier) -> CreditBalance:
+    entries = [
+        credit
+        for credit in paid_tier["availableCredits"]
+        if credit["creditType"] == GOOGLE_ONE_AI
+    ]
+    if len(entries) != 1:
+        raise ValueError(
+            f"Expected one {GOOGLE_ONE_AI} credit entry, got {len(entries)}"
+        )
+    (entry,) = entries
+    if not set(entry) <= AVAILABLE_CREDIT_KEYS:
+        raise ValueError(
+            f"Unknown credit entry keys: {sorted(set(entry) - AVAILABLE_CREDIT_KEYS)}"
+        )
+    amount = int(entry["creditAmount"]) if "creditAmount" in entry else 0
+    return CreditBalance(
+        label="AI credits",
+        amount=amount,
+        minimum_for_use=int(entry["minimumCreditAmountForUsage"]),
+    )
 
 
 class AntigravityAccount(ProviderAccount):
@@ -181,20 +229,24 @@ class AntigravityAccount(ProviderAccount):
         self,
         headers: dict[str, str],
         summary_request: RetrieveUserQuotaSummaryRequest,
-    ) -> AntigravityRaw:
+    ) -> QuotaSummary:
         resp = requests.post(
             f"{self._base_url()}/v1internal:retrieveUserQuotaSummary",
             headers=headers,
             json=summary_request,
         )
         resp.raise_for_status()
-        return cast(AntigravityRaw, resp.json())
+        return cast(QuotaSummary, resp.json())
 
     def fetch_raw(self) -> AntigravityRaw:
         headers = self._request_headers()
         load_raw = self._load_code_assist(headers)
         summary_request = self._quota_summary_request(load_raw)
-        return self._retrieve_user_quota_summary(headers, summary_request)
+        summary = self._retrieve_user_quota_summary(headers, summary_request)
+        return antigravity_raw(load_raw, summary)
+
+    def credit_balance(self, raw: AntigravityRaw) -> CreditBalance:
+        return google_one_ai_balance(raw["paid_tier"])
 
     @staticmethod
     def _quota_summary_request(

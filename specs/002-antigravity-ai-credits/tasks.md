@@ -6,16 +6,16 @@
 
 Prerequisites: none. The tasks are coupled: the model, the hook, the provider, the CLI line and their tests land together.
 
-- [ ] T001 Commit the captured response `tests/fixtures/antigravity-load-code-assist.json` (2026-12-09, account email redacted). It has `paidTier.availableCredits` = `[{"creditType": "GOOGLE_ONE_AI", "minimumCreditAmountForUsage": "50"}]`.
-- [ ] T002 [US3] In `tests/test_antigravity.py`, build every raw value through `antigravity_raw(load_fixture, summary_fixture)`. In `tests/test_agy_secret.py` and `tests/test_antigravity_optional_reset.py`, do the same where they build raw values. The existing rows and availability assertions do not change (SC-003). Then add:
+- [x] T001 Commit the captured response `tests/fixtures/antigravity-load-code-assist.json` (2026-12-09, account email redacted). It has `paidTier.availableCredits` = `[{"creditType": "GOOGLE_ONE_AI", "minimumCreditAmountForUsage": "50"}]`.
+- [x] T002 [US3] In `tests/test_antigravity.py`, build every raw value through `antigravity_raw(load_fixture, summary_fixture)`. In `tests/test_agy_secret.py` and `tests/test_antigravity_optional_reset.py`, do the same where they build raw values. The existing rows and availability assertions do not change (SC-003). Then add:
   - US1/1: the captured response gives `CreditBalance(label="AI credits", amount=0, minimum_for_use=50)`.
   - The response with `"creditAmount": "1000"` gives amount 1000.
   - US3/2: `paidTier` removed raises `KeyError`.
   - US3/3: no `GOOGLE_ONE_AI` entry raises `ValueError`.
   - Missing `minimumCreditAmountForUsage` raises `KeyError`.
   - An entry with an unknown key (the balance renamed) raises `ValueError`.
-- [ ] T003 [US2] Test that `render_provider_snapshot` prints `AI credits: 0 left (50 needed to use)` after the table and before `Saved resets:` for a snapshot with both fields (FR-007). The test lives in `tests/test_rendering.py`.
-- [ ] T004 Implement:
+- [x] T003 [US2] Test that `render_provider_snapshot` prints `AI credits: 0 left (50 needed to use)` after the table and before `Saved resets:` for a snapshot with both fields (FR-007). The test lives in `tests/test_rendering.py`.
+- [x] T004 Implement:
   - FR-001: `CreditBalance` and `credit_balance_text` in `contracts.py`, and the `credit_balance` field;
   - FR-002: the base hook in `base.py`, and the `collect_snapshot` pass-through;
   - FR-003 and FR-004: `PaidTier`, `AvailableCredit`, `antigravity_raw`, `fetch_raw` and `credit_balance` in `providers/antigravity.py`;

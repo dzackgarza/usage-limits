@@ -4,7 +4,7 @@ from io import StringIO
 
 from rich.console import Console
 
-from usage_limits.contracts import ProviderSnapshot
+from usage_limits.contracts import CreditBalance, ProviderSnapshot
 from usage_limits.rendering import render_provider_snapshot
 from usage_limits.table import UsageRow
 
@@ -105,3 +105,23 @@ def test_render_saved_resets_links_usage_page_when_one_applies() -> None:
     output = _render_saved_resets(available=1, applicable=1)
 
     assert f"Saved resets: 1  {CODEX_USAGE_URL}\n" in output
+
+
+def test_render_credit_balance_line_before_saved_resets() -> None:
+    snap = ProviderSnapshot(
+        provider="antigravity",
+        display_name="Antigravity",
+        status="ok",
+        credit_balance=CreditBalance(label="AI credits", amount=0, minimum_for_use=50),
+        saved_resets={
+            "available_count": 1,
+            "applicable_now_count": 0,
+            "usage_url": CODEX_USAGE_URL,
+        },
+    )
+    buf = StringIO()
+    render_provider_snapshot(snap, console=Console(file=buf, force_terminal=False))
+    output = buf.getvalue()
+
+    credit = output.index("AI credits: 0 left (50 needed to use)\n")
+    assert credit < output.index("Saved resets: 1\n")

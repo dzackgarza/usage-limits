@@ -12,11 +12,13 @@ from usage_limits.table import ModelAvailability, UsageRow
 __all__ = [
     "AvailabilityCollection",
     "AvailabilitySnapshot",
+    "CreditBalance",
     "ProviderError",
     "ProviderSnapshot",
     "RegisteredProvider",
     "SavedResets",
     "UsageCollection",
+    "credit_balance_text",
 ]
 
 
@@ -43,6 +45,23 @@ class SavedResets(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
+class CreditBalance(BaseModel):
+    """Credits an account can spend, with the smallest balance that can be used."""
+
+    label: str
+    amount: int
+    minimum_for_use: int
+
+    model_config = ConfigDict(frozen=True)
+
+
+def credit_balance_text(balance: CreditBalance) -> str:
+    return (
+        f"{balance.label}: {balance.amount} left "
+        f"({balance.minimum_for_use} needed to use)"
+    )
+
+
 class ProviderSnapshot(BaseModel):
     """Normalized usage snapshot for a single provider."""
 
@@ -53,6 +72,7 @@ class ProviderSnapshot(BaseModel):
     availability: list[ModelAvailability] = Field(default_factory=list)
     account: str | None = None
     saved_resets: SavedResets | None = None
+    credit_balance: CreditBalance | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     errors: list[ProviderError] = Field(default_factory=list)
 

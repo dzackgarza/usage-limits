@@ -5,7 +5,11 @@ from __future__ import annotations
 from rich.console import Console
 from rich.panel import Panel
 
-from usage_limits.contracts import ProviderSnapshot, UsageCollection
+from usage_limits.contracts import (
+    ProviderSnapshot,
+    UsageCollection,
+    credit_balance_text,
+)
 from usage_limits.table import UsageTable
 
 __all__ = ["render_collection", "render_provider_snapshot"]
@@ -57,6 +61,8 @@ def render_provider_snapshot(
         return
 
     UsageTable(console=active_console).render(snapshot.rows, title=title)
+    if snapshot.credit_balance is not None:
+        active_console.print(credit_balance_text(snapshot.credit_balance))
     if snapshot.saved_resets is not None:
         resets = snapshot.saved_resets
         line = f"Saved resets: {resets.available_count}"
