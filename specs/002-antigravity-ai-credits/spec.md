@@ -8,66 +8,106 @@
 
 **Owning issue**: dzackgarza/usage-limits#21
 
-**Input**: Owner request to show the Antigravity (agy) AI credits left in the AGS usage popover, beside the agy quotas.
+**Input**: Owner request to show the Antigravity (agy) AI credits left on the agy entry in AGS, in addition to what it shows now.
 
 ## Context and design rationale
 
-The owner uses agy on a Google AI Pro plan. When a 5-hour or weekly quota pool is exhausted, agy can pay for requests with Google One AI credits. The agy quota text itself says so: "If on a supported paid plan, you can use AI credits in the interim". Before choosing to keep working in agy, to switch model family, to wait or to buy credits, the owner opens the AGS usage popover. The waybar module `custom/claude-usage` runs `ags toggle claude-usage` on click. The popover's Antigravity section shows the quota bars but not the credit balance.
+The owner uses agy on a Google AI Pro plan. When a 5-hour or weekly quota pool is exhausted, agy can pay for requests with Google One AI credits. The agy quota text says: "If on a supported paid plan, you can use AI credits in the interim". Before the owner chooses to go on in agy, switch model family, wait or buy credits, they look at the AGS usage views.
 
-Source of the balance: the `POST {cloudcode}/v1internal:loadCodeAssist` response, which the antigravity provider already requests for its project id. The field is `paidTier.availableCredits`, the entry whose `creditType` is `GOOGLE_ONE_AI`:
+### User path (dotfiles `stow/ags/.config/ags/control-panel` at fe5b7432)
 
-- `creditAmount` is the balance. The agy binary (`~/.local/bin/agy`, 2026-12-09) declares it as `protobuf:"varint,2,opt,name=credit_amount,json=creditAmount,proto3" json:"credit_amount,omitempty"`. A zero balance is therefore absent from the JSON. n2ns/antigravity-panel `docs/DEBUGGING.md` §3 states the same.
-- `minimumCreditAmountForUsage` is the smallest balance that agy can spend. It is a decimal string, for example `"50"`.
+1. The waybar module `custom/claude-usage` runs `ags toggle claude-usage` on click. This opens the control-center window, titled "Usage Limits" (`src/windows/control-center.tsx:481`).
+2. The window has a row of AI provider icons, `AiProviderIcons` (`control-center.tsx:197-232`). Each icon (`ProviderIcon`, lines 136-195) is a button with:
+   - the provider image;
+   - an availability dot;
+   - an optional 8 px sub-label: the 5-hour reset time, or for DeepSeek its money balance (lines 120-133);
+   - a tooltip with every row (`getProviderTooltipText`, lines 76-104).
+3. A click on any icon opens the usage popover (lines 374-377, `widget/ClaudeUsagePopover.tsx`). It has one section per provider: one progress bar per row, and the saved-resets line.
 
-Captured on 2026-12-09: `paidTier.id` `g1-pro-tier`, `availableCredits` `[{"creditType": "GOOGLE_ONE_AI", "minimumCreditAmountForUsage": "50"}]`, no `creditAmount`. The balance is 0.
+The "agy entry" is the Antigravity icon and its popover section. The credits appear in addition to what both show now.
 
-Prior art, followed by this specification:
+### Source of the balance
 
-- crsxmilitaru/ag-usage, `src/panel/cards.ts` `buildTopRow` and `src/api.ts` lines 908-912 (default branch, read 2026-12-09):
-  - It shows an "Extra Credits" card with the amount.
-  - The card is coloured `credits-low` when `creditAmount <= minimumCreditAmountForUsage`, else `credits-ok`.
+The source is the `POST {cloudcode}/v1internal:loadCodeAssist` response, which the antigravity provider already requests for its project id. The field is `paidTier.availableCredits`, the entry whose `creditType` is `GOOGLE_ONE_AI`:
+
+- `creditAmount` is the balance, a decimal string. The agy binary (`~/.local/bin/agy`, 2026-12-09) declares it as `protobuf:"varint,2,opt,name=credit_amount,json=creditAmount,proto3" json:"credit_amount,omitempty"`. A zero balance is therefore absent from the JSON. n2ns/antigravity-panel `docs/DEBUGGING.md` §3 says the same.
+- `minimumCreditAmountForUsage` is the smallest balance that agy can spend, a decimal string such as `"50"`.
+
+The response captured on 2026-12-09 had:
+
+- `paidTier.id` `g1-pro-tier`;
+- `availableCredits` `[{"creditType": "GOOGLE_ONE_AI", "minimumCreditAmountForUsage": "50"}]`;
+- no `creditAmount`, so the balance is 0.
+
+### Prior art, followed by this specification (read 2026-12-09, default branches)
+
+- n2ns/antigravity-panel, `src/view/status-bar.ts` lines 188-197: the glance display is a credit-card glyph and the plain number (`$(credit-card) N`), with no colour of its own. The tooltip row is "Google One AI | N".
+- crsxmilitaru/ag-usage, `src/panel/cards.ts` `buildTopRow` and `src/api.ts` lines 908-912:
+  - An "Extra Credits" card inside the panel shows the number, coloured low or ok against `minimumCreditAmountForUsage`.
   - It has no bar and no percent.
   - A missing amount reads as 0.
-- n2ns/antigravity-panel, `src/view/status-bar.ts` lines 188-197 (read 2026-12-09): shows the Google One AI credit as a plain number.
-- router-for-me/CLIProxyAPI, `internal/runtime/executor/antigravity_executor_credits.go` lines 2647-2671: reads the same entry, and treats credits as usable when the amount reaches the minimum.
+- router-for-me/CLIProxyAPI, `internal/runtime/executor/antigravity_executor_credits.go` lines 874 and 881: credits are usable when the amount is at least the minimum. This specification uses the same rule for its low/ok colour, so the colour agrees with the text "{M} needed to use".
+- In this repository, `ProviderSnapshot.saved_resets` is a typed, generic snapshot field. It is shown as one text line in the popover, the tooltip and the CLI table (`src/usage_limits/rendering.py:60-64`). The credit balance follows the same pattern.
 
-Rejected alternatives:
+### Rejected alternatives (independent design reviews 1-5 in the private run directory)
 
-- A usage row with a 0 %/100 % bar. The response has no total, so a percent would be invented (design review 1).
-- A separate provider. It would repeat the token refresh and the request, and show the credits away from the quotas they back.
-- A card that only the Antigravity section has. The AGS rules forbid hardcoded provider layouts.
-
-The selected design follows the existing `saved_resets` pattern. A typed, generic snapshot field is shown as one text line under a provider's rows, in the popover, the control-center tooltip and the CLI table.
+- **A usage row with a 0 %/100 % bar.** The response has no total, so a percent would be invented.
+- **A separate provider.** It would repeat the token refresh and the request, and show the credits away from the quotas they back.
+- **A layout that only Antigravity has.** The AGS rules forbid hardcoded provider layouts.
+- **A red credit label on the icon.** In the icon row, red means "cannot be used". A zero balance does not block agy while a quota is open.
+- **A text abbreviation such as `cr`.** It is a new term; a glyph does the same job.
+- **A theme icon** (`view-financial-account-credit-card-symbolic`). The active icon theme (`Everforest`) is not installed, and the name does not resolve. The panel bundles its own glyph instead.
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - See the AI credits left in the AGS usage popover (Priority: P1)
+### User Story 1 - See the AI credits on the agy icon and in its popover section (Priority: P1)
 
-The owner clicks the waybar usage module, and the AGS usage popover opens. Under the Antigravity quota bars there is one text line: "AI credits: 0 left (50 needed to use)", in the low colour. After a refresh with a balance of 1000, the line reads "AI credits: 1000 left (50 needed to use)", in the ok colour.
+The owner clicks the waybar usage module, and the control-center opens. The Antigravity icon shows its dot and its reset time, as before. Under them is a credit-card glyph and a grey `0`.
+
+Hovering the icon shows the tooltip, whose last line before any saved-resets line is "AI credits: 0 left (50 needed to use)". Clicking the icon opens the popover. Under the Antigravity quota bars is the text "AI credits: 0 left (50 needed to use)" in red.
+
+After a refresh with a balance of 1000:
+
+- the icon shows `1000`;
+- the popover line reads "AI credits: 1000 left (50 needed to use)" in green.
 
 **Why this priority**: It is the whole request.
 
-**Independent Test**: Pass the captured `loadCodeAssist` response through the provider, and assert the snapshot's `credit_balance`. Then render the popover with a snapshot that has a `credit_balance`, and read the line's text and CSS class from the real widget tree.
+**Independent Test**:
+
+1. Pass the captured `loadCodeAssist` response through the provider and assert the credit balance.
+2. Start the control panel in a test instance and feed it snapshots that have a `credit_balance`. Read the icon's credit box, the popover's credit label, their texts and CSS classes, the icon name, and the theme lookup from the real widget tree.
 
 **Acceptance Scenarios**:
 
 1. **Given** the captured 2026-12-09 `loadCodeAssist` response, **When** the provider builds its credit balance, **Then** it is `{"label": "AI credits", "amount": 0, "minimum_for_use": 50}`.
-2. **Given** an antigravity snapshot whose `credit_balance` is `{"label": "AI credits", "amount": 0, "minimum_for_use": 50}`, **When** the popover renders it, **Then** the Antigravity section has a label "AI credits: 0 left (50 needed to use)" with the CSS classes `popover-resets-text` and `popover-credits-low`. The label is placed after the quota rows and before the saved-resets line, if there is one.
-3. **Given** the same snapshot with `amount` 1000, **When** the popover renders it, **Then** the label reads "AI credits: 1000 left (50 needed to use)" and has the class `popover-credits-ok` and not `popover-credits-low`.
-4. **Given** a snapshot whose `credit_balance` is null, **When** the popover renders it, **Then** the section has no credits label.
+2. **Given** an antigravity snapshot whose `credit_balance` is `{"label": "AI credits", "amount": 0, "minimum_for_use": 50}`, **When** the control-center renders it, **Then** the Antigravity icon has a horizontal box with the CSS class `provider-credits`, placed after the sub-label if there is one, containing:
+   - a `Gtk.Image` whose `icon_name` is `ai-credits-symbolic`;
+   - a `Gtk.Label` with the text `0` and the class `provider-reset-time`.
+3. **Given** the same snapshot with `amount` 1000, **When** the control-center renders it, **Then** the label text is `1000` and its class is `provider-reset-time`.
+4. **Given** the control panel's test instance, **When** it has started, **Then** `Gtk.IconTheme.get_for_display(display).has_icon("ai-credits-symbolic")` is true.
+5. **Given** the snapshot of scenario 2, **When** the popover renders it, **Then** the Antigravity section has a `Gtk.Label` with:
+   - the text "AI credits: 0 left (50 needed to use)";
+   - the CSS classes `popover-resets-text` and `popover-credits-low`;
+   - a position after the quota rows and before the saved-resets box, if there is one.
+6. **Given** a snapshot with `amount` 50 and `minimum_for_use` 50, **When** the popover renders it, **Then** the label has `popover-credits-ok` and not `popover-credits-low`. **And given** `amount` 1000, the label also has `popover-credits-ok`.
+7. **Given** a snapshot whose `credit_balance` is null, **When** the control-center and the popover render it, **Then** the icon has no `provider-credits` box and the section has no credits label.
 
-### User Story 2 - The same line in the tooltip and the CLI (Priority: P2)
+### User Story 2 - The same text in the tooltip and the CLI (Priority: P2)
 
-When the owner hovers over a provider in the control center, or runs `usage-limits`, the same text appears under that provider's rows.
+When the owner hovers over a provider icon, or runs `usage-limits`, the credit text appears under that provider's rows.
 
-**Why this priority**: The tooltip and the table already show the saved-resets line in the same way. If they left out the credits line, the three views would differ.
+**Why this priority**: The tooltip and the table already show the saved-resets line in this way. If they left out the credits line, the views would differ.
 
-**Independent Test**: Render the CLI table for a snapshot with a `credit_balance` and read the console output. Build the control-center tooltip text for a snapshot with a `credit_balance`.
+**Independent Test**:
+
+- Render the CLI table for a snapshot with a `credit_balance` and read the console output.
+- Build the tooltip text for a snapshot with a `credit_balance`.
 
 **Acceptance Scenarios**:
 
 1. **Given** a snapshot with `credit_balance` `{"label": "AI credits", "amount": 0, "minimum_for_use": 50}`, **When** `render_provider_snapshot` prints it, **Then** the output has the line `AI credits: 0 left (50 needed to use)` after the table and before the saved-resets line.
-2. **Given** the same snapshot, **When** the control-center tooltip text is built, **Then** it has the line `AI credits: 0 left (50 needed to use)` after the row lines and before the saved-resets line.
+2. **Given** the same snapshot, **When** the tooltip text is built, **Then** it has the line `AI credits: 0 left (50 needed to use)` after the row lines and before the saved-resets line.
 
 ### User Story 3 - Quotas unchanged and failures visible (Priority: P2)
 
@@ -75,48 +115,67 @@ The quota rows, availability and notifications of the antigravity provider are t
 
 **Independent Test**:
 
-- Convert the captured quota summaries with the provider, as the existing tests do.
+- Convert the captured quota summaries, as the existing tests do.
 - Remove a required field from the captured `loadCodeAssist` response.
 
 **Acceptance Scenarios**:
 
 1. **Given** the existing captured quota-summary fixtures, **When** they are converted, **Then** the rows and availability equal the existing expected values.
-2. **Given** the captured `loadCodeAssist` response with `paidTier` removed, **When** the credit balance is built, **Then** it raises `KeyError`.
+2. **Given** the captured `loadCodeAssist` response with `paidTier` removed, **When** `antigravity_raw(load_response, summary)` builds the raw data, **Then** it raises `KeyError`.
 3. **Given** the captured response with no `GOOGLE_ONE_AI` entry in `availableCredits`, **When** the credit balance is built, **Then** it raises `ValueError`.
 
 ### Edge Cases
 
-- **`creditAmount` absent**: the balance is 0. The protocol omits a zero value (see Context). This is the observed case.
-- **`creditAmount` present**: it is a decimal string, for example `"1000"`. It is read as an integer.
-- **`paidTier`, `availableCredits` or `minimumCreditAmountForUsage` missing**: `KeyError`. The Antigravity snapshot then has status `error`, and the popover shows the error in place of the section, as for any other provider error.
+- **`creditAmount` absent**: the balance is 0, because the protocol omits a zero value (see Context). This is the observed case.
+- **`creditAmount` present**: it is a decimal string, for example `"1000"`, and is read as an integer.
+- **`paidTier`, `availableCredits` or `minimumCreditAmountForUsage` missing**: `KeyError`. The Antigravity snapshot then has status `error`. The icon shows the error state and the popover shows the error message in place of the section, as for any other provider error.
 - **More than one `GOOGLE_ONE_AI` entry**: not observed. Selection requires exactly one entry and raises `ValueError` otherwise.
-- **The secret-pool subclass (`agy-secret`)**: it is inactive and shares the fetch path. It gets the same `credit_balance`, because it inherits the hook.
+- **The secret-pool subclass (`agy-secret`)**: it is inactive and shares the fetch path. It inherits the same `credit_balance`.
+- **Icon state**: the icon credit box shows in every availability state (ok, rate limited, unavailable), with the same grey class.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: `usage_limits.contracts` MUST define a model `CreditBalance` with the fields `label: str`, `amount: int` and `minimum_for_use: int`. `ProviderSnapshot` MUST have a field `credit_balance: CreditBalance | None = None`, placed after `saved_resets`. `AvailabilitySnapshot` is not changed.
+- **FR-001**: `usage_limits.contracts` MUST define a frozen model `CreditBalance` with the fields `label: str`, `amount: int` and `minimum_for_use: int`.
+  - `ProviderSnapshot` MUST have a field `credit_balance: CreditBalance | None = None`, placed after `saved_resets`.
+  - `AvailabilitySnapshot` is not changed.
 - **FR-002**: `UsageProvider` MUST have a method `credit_balance(self, raw) -> CreditBalance | None` that returns None. `collect_snapshot` MUST set `credit_balance` from it on an `ok` snapshot.
-- **FR-003**: `AntigravityRaw` MUST carry the `loadCodeAssist` response's `paidTier` under the key `paid_tier`, beside `groups`. `fetch_raw` MUST take it from the `loadCodeAssist` response it already requests, so that no new request is made.
-- **FR-004**: The antigravity provider's `credit_balance` MUST return `CreditBalance(label="AI credits", amount=A, minimum_for_use=M)` for the single entry of `paid_tier["availableCredits"]` whose `creditType` is `GOOGLE_ONE_AI`:
+- **FR-003**: `AntigravityRaw` MUST have the keys `groups` (as now) and `paid_tier` (the `loadCodeAssist` response's `paidTier`).
+  - A module function `antigravity_raw(load_response, summary)` MUST build it from the two responses. It indexes `load_response["paidTier"]`, so a missing key raises `KeyError`.
+  - `fetch_raw` MUST call it with the `loadCodeAssist` response that it already requests, so no new request is made.
+- **FR-004**: The antigravity provider's `credit_balance` MUST return `CreditBalance(label="AI credits", amount=A, minimum_for_use=M)` for the single entry of `paid_tier["availableCredits"]` whose `creditType` is `GOOGLE_ONE_AI`.
   - `A` is `int(creditAmount)` when the key is present, and 0 when it is absent.
   - `M` is `int(minimumCreditAmountForUsage)`.
-  - A missing `paidTier`, `availableCredits` or `minimumCreditAmountForUsage` MUST raise `KeyError`.
+  - A missing `availableCredits` or `minimumCreditAmountForUsage` MUST raise `KeyError`.
   - Not exactly one `GOOGLE_ONE_AI` entry MUST raise `ValueError`.
-- **FR-005**: The antigravity rows, the availability and the notifications MUST NOT change.
+- **FR-005**: The antigravity rows, availability and notifications MUST NOT change.
 - **FR-006**: The credit text MUST be `{label}: {amount} left ({minimum_for_use} needed to use)`.
-- **FR-007**: The CLI table rendering MUST print the credit text on its own line, after the provider's table and before the saved-resets line, when `credit_balance` is not null.
-- **FR-008**: The AGS service type `ProviderSnapshot` (`services/claude-usage-fetcher.ts`) MUST have `credit_balance: CreditBalance | null`. It MUST export `creditBalanceText(balance)`, which returns the FR-006 text.
+- **FR-007**: The CLI rendering (`render_provider_snapshot`) MUST print the credit text on its own line, after the provider's table and before the saved-resets line, when `credit_balance` is not null.
+- **FR-008**: The AGS service module `services/claude-usage-fetcher.ts` MUST define `interface CreditBalance { label: string; amount: number; minimum_for_use: number }`.
+  - `ProviderSnapshot` MUST have `credit_balance: CreditBalance | null`.
+  - The module MUST export `creditBalanceText(balance)`, which returns the FR-006 text.
+  - The module MUST export `creditBalanceLow(balance)`, which returns `amount < minimum_for_use`.
 - **FR-009**: The popover (`widget/ClaudeUsagePopover.tsx`) MUST render a non-null `credit_balance` in the provider's non-error section:
-  - It is one `label` with `xalign` 0, after the quota rows and before the saved-resets box.
-  - The label is the FR-006 text.
-  - Its CSS classes are `popover-resets-text` and either `popover-credits-low` (when `amount <= minimum_for_use`) or `popover-credits-ok`.
-  - It has no progress bar, no percent and no reset text.
-- **FR-010**: The style (`style/_claude-usage-popover.scss`) MUST colour `.popover-credits-low` with `rgb(239, 68, 68)` and `.popover-credits-ok` with `rgb(34, 197, 94)`. These are the popover's existing red and green. Both classes MUST have full opacity.
-- **FR-011**: The control-center tooltip text (`src/windows/control-center.tsx`) MUST add the FR-006 text after the row lines and before the saved-resets line, when `credit_balance` is not null.
-- **FR-012**: The usage-limits tests MUST pass a captured real `loadCodeAssist` response (redacted of the account email) through the provider and assert the exact `CreditBalance`. They MUST assert the FR-004 failures by exception type, and the FR-007 line through `render_provider_snapshot`.
-- **FR-013**: The AGS tests MUST render the popover through the real widget path, with snapshots that have a `credit_balance`, and assert the label text and CSS classes of scenarios US1/2 to US1/4. A further test MUST assert the tooltip text of US2/2.
+  - one `label` with `xalign` 0, after the quota rows and before the saved-resets box;
+  - the FR-006 text;
+  - the CSS classes `popover-resets-text` and either `popover-credits-low` (when `creditBalanceLow`) or `popover-credits-ok`;
+  - no progress bar, no percent and no reset text.
+- **FR-010**: The popover style (`style/_claude-usage-popover.scss`) MUST colour `.popover-credits-low` with `rgb(239, 68, 68)` and `.popover-credits-ok` with `rgb(34, 197, 94)`, which are the popover's existing red and green. Both classes MUST have opacity 1.
+- **FR-011**: The tooltip text (`getProviderTooltipText` in `src/windows/control-center.tsx`) MUST add the FR-006 text after the row lines and before the saved-resets line, when `credit_balance` is not null.
+- **FR-012**: `ProviderIcon` (`src/windows/control-center.tsx`) MUST render a non-null `credit_balance`, in every availability state, as a horizontal `box` with the class `provider-credits`, spacing 2 and `halign` center, placed after the sub-label. The box contains:
+  - an `image` with `iconName` `ai-credits-symbolic` and `pixelSize` 8;
+  - a `label` with the text `String(amount)` and the class `provider-reset-time`.
+
+  The existing dot, sub-label and tooltip are unchanged.
+- **FR-013**: The control panel MUST bundle `icons/hicolor/scalable/status/ai-credits-symbolic.svg`.
+  - It is the path of Breeze `actions/22/view-financial-account-credit-card.svg` (KDE Breeze icons, LGPL-3.0), with `viewBox="0 0 22 22"` and `fill="currentColor"`.
+  - It keeps an XML comment that names the source and the licence.
+- **FR-014**: The usage-limits tests MUST:
+  - pass a captured real `loadCodeAssist` response (with the account email redacted) through `antigravity_raw` and the provider, and assert the exact `CreditBalance`;
+  - assert the FR-003 and FR-004 failures by exception type;
+  - assert the FR-007 line through `render_provider_snapshot`.
+- **FR-015**: The AGS tests MUST run the control panel's real widgets in a test instance, with snapshots that have a `credit_balance`. They MUST assert US1 scenarios 2-7 and US2 scenario 2.
 
 ### Key Entities
 
@@ -126,11 +185,12 @@ The quota rows, availability and notifications of the antigravity provider are t
 
 ### Measurable Outcomes
 
-- **SC-001**: With the owner's live account, `usage-limits --json -p antigravity` gives `credit_balance` equal to the balance and minimum in the live `loadCodeAssist` response.
-- **SC-002**: The running AGS popover shows the credits line in the Antigravity section after `ags` reloads the control panel.
-- **SC-003**: All existing antigravity tests pass unchanged.
+- **SC-001**: With the owner's live account, `usage-limits --json -p antigravity` gives a `credit_balance` equal to the balance and minimum in the live `loadCodeAssist` response.
+- **SC-002**: After the owner's control panel restarts, the Antigravity icon shows the credit glyph and the amount. Its popover section shows the credits line.
+- **SC-003**: All existing antigravity tests pass with only their raw construction changed for the new `paid_tier` key.
 
 ## Assumptions
 
 - The owner has one Antigravity account, on a paid tier with a `paidTier` object. A free-tier account without `paidTier` makes the provider raise. This is acceptable under the fail-loud rule, because no such account is configured.
-- The AGS control panel loads its source at start (`ags run`). The owner's running instance shows the change after it is restarted.
+- The AGS control panel loads its source at start (`ags run`). The owner's running instance shows the change after it restarts.
+- The dotfiles repository commits and pushes its own changes (the `gitwatch@-home-dzack-dotfiles` user service), so the AGS part is delivered when its files are saved.
