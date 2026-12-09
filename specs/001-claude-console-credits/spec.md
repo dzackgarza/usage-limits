@@ -125,7 +125,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 
 ## Assumptions
 
-- **Default: active.** The owner asked for the balance in "what's available in usage-limits"; the default collection is what it shows.
+- **Default: active.** The request is for the balance to appear in the normal `usage-limits` output; the default collection is that output.
 - **Default: Chromium only.** The repository's existing cookie providers read Chromium; no browser choice is added.
 - **Default: month-to-date spend is not shown.** Not requested.
 - **Default: `usage-limits doctor` is unchanged.** It has no checks for the other cookie providers.
