@@ -17,7 +17,7 @@ Evidence gathered on 2026-12-09:
 - The public API cannot read the balance with the owner's Console key: the Admin API endpoints answer HTTP 401 "The Admin API requires an Admin API key or an organization-scoped API key". The Admin API documentation has no balance endpoint.
 - The dashboard reads the balance from the Console's own web endpoints with the signed-in browser session. A read with the Chromium session cookies of `platform.claude.com` returns the balance (HTTP 200).
 - The Claude Code OAuth token cannot read it either: `GET https://api.anthropic.com/api/oauth/organizations/{uuid}/prepaid/credits` answers HTTP 403 "OAuth token does not meet scope requirement".
-- Later the same day the included grant was fully spent. The response then listed no grants, `amount` -304, `balance.credits.amount_minor` 0, while `current_spend` reported 20304 (captured as `tests/fixtures/claude-console-prepaid-credits-overdrawn.json`). An overdrawn, grant-less balance is therefore a normal state that the provider must show.
+- Later the same day the included grant was fully spent. The response then listed no grants, `amount` -304, `balance.credits.amount_minor` 0, while the month-to-date spend endpoint `current_spend` reported 20304 (the credits response is captured as `tests/fixtures/claude-console-prepaid-credits-overdrawn.json`; the spend response is not stored). An overdrawn, grant-less balance is therefore a normal state that the provider must show.
 
 Prior art, followed by this specification: CodexBar's "Claude Platform" provider, `docs/claudeplatform.md` and `docs/providers.md` at https://github.com/steipete/CodexBar/tree/c440f9992fc9076beaba66c5347c120678d5f111. Its rules that this feature adopts, stated here in full:
 
@@ -80,7 +80,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 
 1. **Given** a response missing a required field (for example `amount`), **When** it is converted, **Then** a `KeyError` is raised and no rows are produced.
 2. **Given** an organization list with no organization whose capabilities include `api`, **When** the provider selects the organization, **Then** it raises `ValueError`; it does not report a zero balance.
-3. **Given** a request without a valid session (the Console answers the organization list with HTTP 403 when no session cookie is sent), **When** collection runs, **Then** the provider snapshot has status `error`, no rows, and one error of type `httperror`. Other providers keep their own snapshots; that guarantee belongs to the shared collection code and its existing test.
+3. **Given** a request without a valid session (the Console answers the organization list with HTTP 403 when no session cookie is sent), **When** collection runs, **Then** the provider snapshot has status `error`, no rows, and one error of type `httperror`. Other providers keep their own snapshots because the shared collection code (`registry.collect_all`) runs each provider in its own future and turns each failure into that provider's own error snapshot; this feature does not change that code and adds no test of it.
 
 ### Edge Cases
 
