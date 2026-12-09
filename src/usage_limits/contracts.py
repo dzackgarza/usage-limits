@@ -18,7 +18,6 @@ __all__ = [
     "RegisteredProvider",
     "SavedResets",
     "UsageCollection",
-    "credit_balance_text",
 ]
 
 
@@ -48,18 +47,10 @@ class SavedResets(BaseModel):
 class CreditBalance(BaseModel):
     """Credits an account can spend, with the smallest balance that can be used."""
 
-    label: str
     amount: int
     minimum_for_use: int
 
     model_config = ConfigDict(frozen=True)
-
-
-def credit_balance_text(balance: CreditBalance) -> str:
-    return (
-        f"{balance.label}: {balance.amount} left "
-        f"({balance.minimum_for_use} needed to use)"
-    )
 
 
 class ProviderSnapshot(BaseModel):

@@ -173,13 +173,10 @@ def test_antigravity_produces_per_account_snapshots() -> None:
 
 
 def test_antigravity_credit_balance_from_captured_load_code_assist() -> None:
-    """The captured response omits creditAmount (proto3 zero), so the balance is 0."""
     provider = AntigravityAccount(account_id="test@example.com")
     raw = captured_raw("antigravity-quota-summary-pooled.json")
 
-    assert provider.credit_balance(raw) == CreditBalance(
-        label="AI credits", amount=0, minimum_for_use=50
-    )
+    assert provider.credit_balance(raw) == CreditBalance(amount=0, minimum_for_use=50)
 
 
 def test_antigravity_credit_balance_reads_present_amount() -> None:
@@ -232,7 +229,6 @@ def test_antigravity_credit_balance_with_renamed_amount_raises() -> None:
 
 @pytest.mark.live
 def test_antigravity_live_credit_balance_matches_load_code_assist() -> None:
-    """SC-001: the snapshot balance equals the live loadCodeAssist entry."""
     (provider,) = AntigravityAccount.resolve_accounts()
     load = provider._load_code_assist(provider._request_headers())
     (entry,) = [
@@ -241,4 +237,5 @@ def test_antigravity_live_credit_balance_matches_load_code_assist() -> None:
     balance = provider.credit_balance(provider.fetch_raw())
 
     assert balance.minimum_for_use == int(entry["minimumCreditAmountForUsage"])
-    assert balance.amount == (int(entry["creditAmount"]) if "creditAmount" in entry else 0)
+    if "creditAmount" in entry:
+        assert balance.amount == int(entry["creditAmount"])

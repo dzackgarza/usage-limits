@@ -49,3 +49,16 @@ Acceptance for U2:
 - The existing `antigravity-usage.test.ts` and `usage-refresh-spinner.test.ts` still pass.
 - gitwatch has pushed the changes.
 - After a restart, the owner's panel shows the glyph and amount on the Antigravity icon (SC-002).
+
+## Phase 3: Convergence
+
+Unit U3, one commit, from contribution audit 1. The dotfiles part is delivered by gitwatch.
+
+- [x] T009 Delete the CLI credits line: the `rendering.py` change, `credit_balance_text`, the rendering test, US2 scenario 1 and FR-007, because the request names AGS as the surface (unrequested).
+- [x] T010 Delete the `label` field of `CreditBalance` in `contracts.py`, the provider, the tests, `claude-usage-fetcher.ts`, the harness and the spec. The TS formatter writes "AI credits" (unrequested, KISS).
+- [x] T011 In the live test, assert the amount only when the service reports `creditAmount` (test-guidelines, independent oracle).
+- [x] T012 In `credit-balance.test.ts`, delete the layout assertions (sibling count, index, orientation, pixel size) and the layout wording in FR-012 and US1 scenario 2 (AGENTS.md "Private trivia").
+- [x] T013 Delete the repeated Breeze source sentence in FR-013 (anti-slop).
+- [x] T014 Keep live evidence in the run directory: the SC-001 live test log and a screenshot of the live popover credits line for SC-002 (partial).
+
+Acceptance for U3: `just test-file` passes for `tests/test_antigravity.py` in usage-limits and for `src/lib/__tests__/credit-balance.test.ts` in control-panel; the commit hooks pass; gitwatch has pushed.

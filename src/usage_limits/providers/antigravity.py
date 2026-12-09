@@ -127,7 +127,6 @@ def google_one_ai_balance(paid_tier: PaidTier) -> CreditBalance:
         )
     amount = int(entry["creditAmount"]) if "creditAmount" in entry else 0
     return CreditBalance(
-        label="AI credits",
         amount=amount,
         minimum_for_use=int(entry["minimumCreditAmountForUsage"]),
     )

@@ -10,8 +10,7 @@ The work adds a generic `credit_balance` snapshot field. It has three parts:
 
 - **usage-limits:**
   - a `CreditBalance` model and a base hook;
-  - the antigravity provider fills the field from the `paidTier` of the `loadCodeAssist` response it already requests;
-  - the CLI table prints one line.
+  - the antigravity provider fills the field from the `paidTier` of the `loadCodeAssist` response it already requests.
 - **AGS control panel** (dotfiles):
   - the Antigravity icon gets a bundled credit-card glyph and the amount;
   - the tooltip and the popover section get the credit text.
@@ -69,7 +68,6 @@ Frontier Simplify (before_plan hook, `~/ai/spec-kit/extensions/frontier-simplify
   - The cached-snapshot path builds snapshots through the same `collect_snapshot`, so it needs no change.
 - **Key-set check.** `if not set(entry) <= {"creditType", "creditAmount", "minimumCreditAmountForUsage"}: raise ValueError(...)`, before the amount is read (spec FR-004).
 - **Entry selection.** `entries = [c for c in paid_tier["availableCredits"] if c["creditType"] == "GOOGLE_ONE_AI"]`, then `if len(entries) != 1: raise ValueError(...)`. A one-element unpack would also fail, but it raises a `ValueError` with an unpacking message. The explicit check names the cause.
-- **CLI line.** In `rendering.render_provider_snapshot`, after `UsageTable(...).render`, print `credit_balance_text(snapshot.credit_balance)` when it is not None. The saved-resets block follows. The text function lives in `contracts.py`, next to the model.
 - **AGS types.** `claude-usage-fetcher.ts` gains the `CreditBalance` interface, the `credit_balance` field, `creditBalanceText` and `creditBalanceLow`.
 - **Popover.** In the non-error branch, after the `provider.rows.map(...)` block and before the `saved_resets` box, add a `label` when `provider.credit_balance` is not null. Its class is `popover-resets-text popover-credits-low` or `popover-resets-text popover-credits-ok`.
 - **Icon.** In `ProviderIcon`, after the `subLabel` label, add a horizontal `box` with class `provider-credits`, spacing 2 and `halign` center, when `provider.credit_balance` is not null. It holds an `image` (`iconName` `ai-credits-symbolic`, `pixelSize` 8) and a `label` with class `provider-reset-time`.
@@ -88,7 +86,7 @@ Frontier Simplify (before_plan hook, `~/ai/spec-kit/extensions/frontier-simplify
 
 ## Data model
 
-- `CreditBalance` (pydantic, frozen): `label: str`, `amount: int`, `minimum_for_use: int`.
+- `CreditBalance` (pydantic, frozen): `amount: int`, `minimum_for_use: int`.
 - `AvailableCredit` (TypedDict): `creditType: str`, `minimumCreditAmountForUsage: str`, `creditAmount: NotRequired[str]`.
 - `PaidTier` (TypedDict): `availableCredits: list[AvailableCredit]`. No other key is read.
 - `LoadCodeAssistResponse` gains `paidTier: PaidTier`.
