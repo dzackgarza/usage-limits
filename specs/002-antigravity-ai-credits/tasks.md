@@ -33,13 +33,13 @@ Acceptance for U1:
 
 Prerequisites: U1. The panel reads the `credit_balance` that U1 emits.
 
-- [ ] T005 Add `icons/hicolor/scalable/status/ai-credits-symbolic.svg` (FR-013).
-- [ ] T006 In `services/claude-usage-fetcher.ts`, add the `CreditBalance` interface, the `credit_balance` field, `creditBalanceText` and `creditBalanceLow` (FR-008). Add `credit_balance: null` in `src/lib/usage-status.ts`.
-- [ ] T007 Write `src/lib/__tests__/credit-balance-harness.tsx` and `src/lib/__tests__/credit-balance.test.ts` (FR-015). They assert US1 scenarios 2-7 and US2 scenario 2 through the real widgets, including the `has_icon` check, the rendered label colours and the tooltip read from the rendered button.
-- [ ] T008 Implement:
+- [x] T005 Add `icons/hicolor/scalable/status/ai-credits-symbolic.svg` (FR-013).
+- [x] T006 In `services/claude-usage-fetcher.ts`, add the `CreditBalance` interface, the `credit_balance` field, `creditBalanceText` and `creditBalanceLow` (FR-008). Add `credit_balance: null` in `src/lib/usage-status.ts`.
+- [x] T007 Write `src/lib/__tests__/credit-balance-harness.tsx` and `src/lib/__tests__/credit-balance.test.ts` (FR-015). They assert US1 scenarios 2-7 and US2 scenario 2 through the real widgets, including the `has_icon` check, the rendered label colours and the tooltip read from the rendered button.
+- [x] T008 Implement:
   - FR-009: the popover label in `widget/ClaudeUsagePopover.tsx`;
   - FR-010: the styles in `style/_claude-usage-popover.scss`;
-  - FR-011 and FR-012: the tooltip line and the icon credit box in `src/windows/control-center.tsx`, with `ProviderIcon` and `getProviderTooltipText` exported for the harness.
+  - FR-011 and FR-012: the tooltip line and the icon credit box in `src/windows/control-center.tsx`, with `ProviderIcon` exported for the harness.
 
   Remove the code comments in each changed file.
 

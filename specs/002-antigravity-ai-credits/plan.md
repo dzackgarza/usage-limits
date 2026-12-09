@@ -80,7 +80,7 @@ Frontier Simplify (before_plan hook, `~/ai/spec-kit/extensions/frontier-simplify
   - `style/_claude-usage-popover.scss` gains `.popover-credits-low { color: rgb(239, 68, 68); opacity: 1; }` and `.popover-credits-ok { color: rgb(34, 197, 94); opacity: 1; }`.
   - The icon uses the existing `provider-reset-time` class and needs no new style.
 - **Glyph.** `icons/hicolor/scalable/status/ai-credits-symbolic.svg` is the Breeze 22 px path with `fill="currentColor"`, with an XML comment naming "KDE Breeze icons, view-financial-account-credit-card, LGPL-3.0".
-- **AGS test feed.** The control-center service has no setter for its polled usage data (`src/services/control-center.ts:1082`, `createPolledState`). The harness therefore does not use the service. Instead, `control-center.tsx` exports `ProviderIcon` and `getProviderTooltipText`, and the harness:
+- **AGS test feed.** The control-center service has no setter for its polled usage data (`src/services/control-center.ts:1082`, `createPolledState`). The harness therefore does not use the service. Instead, `control-center.tsx` exports `ProviderIcon`, and the harness reads the tooltip from the rendered button. The harness:
   - renders `ProviderIcon` and `ClaudeUsagePopover` with fixed spec snapshots, passing a `createState` accessor for `claudeUsageData`;
   - starts the app with a unique instance name;
   - walks the widget tree and checks `Gtk.IconTheme.get_for_display(...).has_icon("ai-credits-symbolic")`;
