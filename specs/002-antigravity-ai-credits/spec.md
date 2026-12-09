@@ -130,7 +130,7 @@ The quota rows, availability and notifications of the antigravity provider are t
 - **`creditAmount` present**: it is a decimal string, for example `"1000"`, and is read as an integer.
 - **`paidTier`, `availableCredits` or `minimumCreditAmountForUsage` missing**: `KeyError`. The Antigravity snapshot then has status `error`. The icon shows the error state and the popover shows the error message in place of the section, as for any other provider error.
 - **More than one `GOOGLE_ONE_AI` entry**: not observed. Selection requires exactly one entry and raises `ValueError` otherwise.
-- **The secret-pool subclass (`agy-secret`)**: it is inactive and shares the fetch path. It inherits the same `credit_balance`.
+- **The secret-pool subclass (`agy-secret-pool`)**: it is inactive and shares the fetch path. It inherits the same `credit_balance`.
 - **Icon state**: the icon credit box shows in every availability state (ok, rate limited, unavailable), with the same grey class.
 
 ## Requirements *(mandatory)*
@@ -145,7 +145,8 @@ The quota rows, availability and notifications of the antigravity provider are t
   - A module function `antigravity_raw(load_response, summary)` MUST build it from the two responses. It indexes `load_response["paidTier"]`, so a missing key raises `KeyError`.
   - `fetch_raw` MUST call it with the `loadCodeAssist` response that it already requests, so no new request is made.
 - **FR-004**: The antigravity provider's `credit_balance` MUST return `CreditBalance(label="AI credits", amount=A, minimum_for_use=M)` for the single entry of `paid_tier["availableCredits"]` whose `creditType` is `GOOGLE_ONE_AI`.
-  - `A` is `int(creditAmount)` when the key is present, and 0 when it is absent.
+  - `A` is `int(creditAmount)` when the key is present, and 0 when it is absent. The credit entry is a TypedDict `AvailableCredit` with `creditType: str`, `minimumCreditAmountForUsage: str` and `creditAmount: NotRequired[str]`. The read is `int(entry["creditAmount"]) if "creditAmount" in entry else 0`.
+  - This is the one scoped exception to usage-limits AGENTS.md "Do not use fallback defaults" and "Do not check existence before access", and it does not use the form that the semgrep rule `py-no-dict-get-default` rejects. The reason: proto3 JSON with `omitempty` (the agy binary's struct tag, cited in Context) leaves the key out exactly when the value is 0, so an absent key is the protocol's encoding of 0, not missing data. Every other key in FR-003 and FR-004 is read with hard indexing.
   - `M` is `int(minimumCreditAmountForUsage)`.
   - A missing `availableCredits` or `minimumCreditAmountForUsage` MUST raise `KeyError`.
   - Not exactly one `GOOGLE_ONE_AI` entry MUST raise `ValueError`.
