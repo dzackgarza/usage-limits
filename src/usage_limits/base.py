@@ -15,7 +15,7 @@ from urllib.parse import quote
 import requests
 
 from usage_limits.config import settings
-from usage_limits.contracts import CreditBalance, ProviderSnapshot, SavedResets
+from usage_limits.contracts import ProviderSnapshot, SavedResets
 from usage_limits.table import ModelAvailability, UsageRow, UsageTable
 
 __all__ = ["ProviderAccount", "UsageProvider"]
@@ -84,10 +84,6 @@ class UsageProvider(ABC):
         """Return saved reset counts when the provider reports them."""
         return None
 
-    def credit_balance(self, raw: ProviderRaw) -> CreditBalance | None:
-        """Return the account's spendable credit balance when the provider reports it."""
-        return None
-
     def _available_now(self, rows: list[UsageRow]) -> bool:
         """Usable only when no window is exhausted."""
         return not any(row.is_exhausted for row in rows)
@@ -153,7 +149,6 @@ class UsageProvider(ABC):
             rows=rows,
             availability=self.availability(raw, rows),
             saved_resets=self.saved_resets(raw, at=datetime.now(UTC)),
-            credit_balance=self.credit_balance(raw),
             metadata=meta,
         )
 

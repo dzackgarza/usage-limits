@@ -4,23 +4,15 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from usage_limits.providers.antigravity import (
-    AntigravityAccount,
-    AntigravityRaw,
-    antigravity_raw,
-)
+from usage_limits.providers.antigravity import AntigravityAccount
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
-def captured_raw(summary_fixture: str) -> AntigravityRaw:
-    load = json.loads((FIXTURE_DIR / "antigravity-load-code-assist.json").read_text())
-    summary = json.loads((FIXTURE_DIR / summary_fixture).read_text())
-    return antigravity_raw(load, summary)
-
-
 def test_optional_summary_reset_preserves_authoritative_gemini_windows() -> None:
-    raw = captured_raw("antigravity-quota-summary-optional-reset.json")
+    raw = json.loads(
+        (FIXTURE_DIR / "antigravity-quota-summary-optional-reset.json").read_text()
+    )
 
     rows = AntigravityAccount(account_id="test@example.com").to_rows(raw)
 
@@ -41,7 +33,9 @@ def test_optional_summary_reset_preserves_authoritative_gemini_windows() -> None
 
 
 def test_per_model_quota_does_not_fabricate_a_gemini_window() -> None:
-    raw = captured_raw("antigravity-quota-summary-partial-legacy.json")
+    raw = json.loads(
+        (FIXTURE_DIR / "antigravity-quota-summary-partial-legacy.json").read_text()
+    )
 
     rows = AntigravityAccount(account_id="test@example.com").to_rows(raw)
 
