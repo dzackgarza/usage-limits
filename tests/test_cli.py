@@ -1,4 +1,4 @@
-"""CLI smoke tests for usage_limits."""
+"""CLI tests for usage_limits."""
 
 from __future__ import annotations
 
@@ -6,15 +6,59 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
+
+from usage_limits.config import settings
+from usage_limits.contracts import RegisteredProvider, UsageCollection
+from usage_limits.registry import get_provider_class
 
 
 @pytest.mark.live
 def test_cli_runs_full_collection_pipeline() -> None:
-    """Invoke usage-limits on one provider via the actual CLI entrypoint."""
+    """Collect every default-active provider account through the real CLI."""
+    result = subprocess.run(
+        [sys.executable, "-m", "usage_limits", "--json"],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    collection = UsageCollection.model_validate_json(result.stdout)
+    inventory = subprocess.run(
+        [sys.executable, "-m", "usage_limits", "providers", "list", "--json"],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    entries = TypeAdapter(list[RegisteredProvider]).validate_json(inventory.stdout)
+    readers = {get_provider_class(entry.provider) for entry in entries if entry.active}
+    expected = Counter(
+        (account.slug, account.account_id)
+        for reader in readers
+        for account in reader.resolve_accounts()
+    )
+    observed = Counter(
+        (snapshot.provider, snapshot.account) for snapshot in collection.providers
+    )
+    assert observed == expected
+
+    for snapshot in collection.providers:
+        if snapshot.status == "ok":
+            assert snapshot.errors == [], snapshot
+            continue
+        assert snapshot.rows == [], snapshot
+        assert snapshot.availability == [], snapshot
+        (error,) = snapshot.errors
+        assert error.type, snapshot
+
+
+@pytest.mark.live
+def test_cli_selects_inactive_opencode_zen() -> None:
+    """Collect an explicitly selected inactive provider through the real CLI."""
     result = subprocess.run(
         [sys.executable, "-m", "usage_limits", "--provider", "opencode-zen", "--json"],
         capture_output=True,
@@ -25,8 +69,6 @@ def test_cli_runs_full_collection_pipeline() -> None:
     assert snapshot["provider"] == "opencode-zen"
     assert snapshot["status"] == "ok", snapshot["errors"]
     assert snapshot["errors"] == []
-    from usage_limits.config import settings
-
     assert snapshot["rows"] == []
     (probe,) = snapshot["availability"]
     assert probe["name"] == settings.opencode.zen_probe_model
