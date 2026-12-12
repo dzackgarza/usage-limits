@@ -117,3 +117,29 @@ for the registry listing; the collection JSON is exercised by
 
 - **SC-001**: A broken provider never yields rows that look like valid usage.
 - **SC-002**: Every User Story's Independent Test passes with no mocks.
+
+## Acceptance repair: native run c8ff6e7f
+
+The original Independent Test for US1 selected only inactive OpenCode Zen and
+therefore did not exercise default-active collection. The unselected production
+invocation already satisfies US1; this repair changes its proof, not collection
+behavior.
+
+- Replace that test's provider selection with the real unfiltered
+  `usage-limits --json` invocation and parse its `UsageCollection`.
+- Compare a `Counter` of `(provider, account)` identities against the typed
+  active registry entries resolved through `get_provider_class` and
+  `resolve_accounts`. Deduplicate canonical provider classes before resolving
+  accounts so an approved alias does not create a second source.
+- Require successful snapshots to have no errors. Require failed snapshots to
+  have no rows or availability and exactly one structured error recording an
+  exception type. Preserve each provider's own usage assertions and the
+  original-exception normalization proof rather than requiring universal live
+  success or inventing quotas.
+- Retain the original successful explicit OpenCode Zen invocation and all its
+  assertions in a separate live test named for explicit inactive selection.
+
+Acceptance is one passing focused run of `just test-file tests/test_cli.py`,
+including the real default-active invocation and the retained explicit-selection
+case, within the existing 60-second focused bound. No production change or
+fabricated provider inventory, credential, response or error is authorized.
