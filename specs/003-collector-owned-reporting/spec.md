@@ -45,6 +45,26 @@ The [Prometheus naming guidance](https://prometheus.io/docs/practices/naming/) d
 - **FR-006** Use the existing version 1 collection envelope, snapshot names and account, status, metadata, errors, saved resets, rows and availability. Keep source and account identity in the availability projection. Hosted JSON consumers read the same collection. The repository's hosted acceptance uses captured sources without credentials. No separate hosted application is defined here.
 - **FR-007** In the terminal keep the provider heading with non-default account, then monetary amounts, model observation or labelled estimate when applicable, then any measured rows in identifier, bar, percent and reset order. Show saved resets below with the usage URL when applicable. A successful non-quota result shows its facts without an empty usage panel. A failure shows the existing error or rate-limit panel with the source and original message. JSON and terminal must agree. No extra setup, user budget, polling invocation or interactive screen is required.
 
+### Measurement and projection rules
+
+Round to the nearest whole percent with ties to even. Bound positive partial use to 1 through 99. Actual zero maps to zero and usage at or beyond a positive limit maps to 100. A zero limit disables that counter. Omit it and retain other valid windows. Fail when none remain. A missing required field or negative limit fails even when another window is usable.
+
+| Source | Required measurements and allowed omissions |
+| --- | --- |
+| Ollama | Both session and weekly percentages. Either reset may be absent. With explicit anchoring, only a zero session meter with no session reset and a weekly meter below exhaustion qualifies as idle. An absent reset alone never qualifies. |
+| Antigravity and Agy Secret Pool | At least one enabled bucket. Use each enabled bucket's own fraction. Reset and disabled buckets may be absent. |
+| Claude | At least one limit or spend window. Individual scoped windows and a null spend window may be absent. |
+| Codex | Primary window. Secondary and additional limits may be absent. Each reported additional limit requires its primary. |
+| Copilot and OpenRouter | Premium remaining percentage and daily free-request counter respectively. |
+| OpenCode Go | At least one recognized meter. The other periods may be absent. Each recognized meter requires a percentage. |
+| Cursor | Plan counters. Include enabled on-demand counters when reported. |
+| Kiro | Credit breakdown. Include a reported unexpired trial. |
+| Freebuff | Daily counter. Active leases also require admission, expiry and remaining time. |
+| OpenMath | At least one measured USD window. Individual periods may be absent. |
+| Trae | At least one enabled basic or bonus counter. Label the two separately. |
+
+Availability names are `DeepSeek balance` (source sufficiency), `Claude Console` (positive credit), the configured Zen model (accepted probe), and `ChatGPT Pro` (server block only). For a block use false with the reported reset. Without a block ChatGPT Pro returns an empty list. For the other three use the stated Boolean and a null availability time. Quota counters alone return an empty list.
+
 ## Key Entities
 
 A source is a collector-approved upstream contract. A selection is a name for that source. An observation belongs to the canonical source and account at acquisition time. A quota window identifies a measured allowance and its scope. A balance records money by currency. A probe records the named model's response. An estimate retains its assumptions.
