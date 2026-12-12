@@ -15,7 +15,7 @@
 ## Key dependencies (runtime)
 
 - pydantic>=2.0, requests>=2.28, rich>=13.0, typer>=0.21
-- beautifulsoup4 (Ollama provider), browser-cookie3 + cryptography (Cursor/Qoder)
+- beautifulsoup4, browser-cookie3 + cryptography (Cursor/Qoder)
 - fastapi+uvicorn+opentelemetry-proto (OpenRouter server sink)
 
 ## Dev dependencies

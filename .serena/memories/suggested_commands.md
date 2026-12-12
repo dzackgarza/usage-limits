@@ -20,7 +20,6 @@
 - `just antigravity` — run Antigravity checker
 - `just kiro` — run Kiro checker
 - `just openrouter` — run OpenRouter checker
-- `just ollama` — run Ollama checker
 
 ## Release
 

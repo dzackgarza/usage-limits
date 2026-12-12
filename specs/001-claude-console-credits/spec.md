@@ -96,7 +96,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 ### Functional Requirements
 
 - **FR-001**: The system MUST provide a provider with slug `claude-console` and display name "Claude Console", separate from the `claude` provider, registered with the first-party providers and active by default.
-- **FR-002**: The provider MUST read the `platform.claude.com` session cookies from the Chromium cookie store, the same store the Ollama and OpenCode Go providers read.
+- **FR-002**: The provider MUST read the `platform.claude.com` session cookies from the Chromium cookie store, the same store the OpenCode Go provider read.
 - **FR-003**: The provider MUST list the session's organizations from `https://platform.claude.com/api/organizations`, select the one organization whose `capabilities` contain `api`, raise `ValueError` when there is not exactly one, and raise every HTTP error.
 - **FR-004**: The provider MUST read the balance from `https://platform.claude.com/api/organizations/{uuid}/prepaid/credits` for the selected organization.
 - **FR-005**: Show the total first as `Claude Console credits: <money> left`, where money is signed `amount` / 10^`balance.credits.exponent`. When grants exist, percent used = Σ(granted − remaining) / Σ granted × 100. Without grants display money alone. Neither case has a reset time.

@@ -121,11 +121,6 @@ antigravity *ARGS:
 openrouter *ARGS:
     uv run usage-openrouter {{ARGS}}
 
-[doc("Run the Ollama usage checker")]
-[private]
-ollama *ARGS:
-    uv run usage-ollama {{ARGS}}
-
 [doc("Get the current version number")]
 [private]
 v:

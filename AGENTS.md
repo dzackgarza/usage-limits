@@ -221,7 +221,6 @@ Checkmarks indicate implemented + tested.
 | ChatGPT Pro | ✅ | Codex ChatGPT auth → conversation history → estimated Pro message counts |
 | DeepSeek | ⬜️ | disabled (listed in `INACTIVE_PROVIDERS`); `DEEPSEEK_API_KEY` → `/user/balance` |
 | Freebuff | ✅ | CLI profile; keychain profiles through Bun |
-| Ollama Cloud | ✅ | Chromium cookie → subscription page scrape |
 | OpenRouter | ⬜️ | disabled (listed in `INACTIVE_PROVIDERS`); `OPENROUTER_API_KEY` → `GET /api/v1/key` free-model daily counter |
 
 <!-- agent-memory:start -->

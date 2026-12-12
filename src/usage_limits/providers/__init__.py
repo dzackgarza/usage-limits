@@ -13,7 +13,6 @@ from usage_limits.providers.cursor import CursorProvider
 from usage_limits.providers.deepseek import DeepseekProvider
 from usage_limits.providers.freebuff import FreebuffProvider
 from usage_limits.providers.kiro import KiroProvider
-from usage_limits.providers.ollama import OllamaProvider
 from usage_limits.providers.opencode import (
     OpenCodeGoProvider,
     OpenCodeProvider,
@@ -35,7 +34,6 @@ __all__ = [
     "DeepseekProvider",
     "FreebuffProvider",
     "KiroProvider",
-    "OllamaProvider",
     "OpenCodeGoProvider",
     "OpenCodeProvider",
     "OpenCodeZenProvider",

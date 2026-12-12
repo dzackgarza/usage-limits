@@ -20,10 +20,10 @@ The [Prometheus naming guidance](https://prometheus.io/docs/practices/naming/) d
 
 ### User Story 2 — Distinguish missing meters and measured zero (P1)
 
-**Independent test.** Compare a settings page with a zero session meter and a weekly meter against a page containing only credit controls.
+**Independent test.** Compare a measured zero with a missing required quota field.
 
-1. `usage-ollama --json` returns a snapshot with the measured zero, weekly value and their reported reset times. Absent reset time stays null. The source must supply both named percentages. A missing or malformed meter raises the original failure before notification or anchoring.
-2. `usage-limits --provider ollama --json` returns a collection even for one selection. The same failure gives that account status `error`, original exception type and message, empty rows and empty availability. Other accounts retain their results. Unhandled HTTP 429 gives `rate_limited`. Unknown selections fail before collection.
+1. The dedicated command preserves measured zero and reported reset times. A missing or malformed meter raises the original failure before notification or anchoring.
+2. `usage-limits --provider claude --json` returns a collection even for one selection. The same failure gives that account status `error`, original exception type and message, empty rows and empty availability. Other accounts retain their results. Unhandled HTTP 429 gives `rate_limited`. Unknown selections fail before collection.
 3. Repeated requests preserve each account's freshness rules. Only a fresh successful acquisition within a positive TTL can be reused. A failed live fetch replaces the entry with its error and the next collection fetches again. Reinterpret cached evidence under the same rules as fresh evidence.
 
 ### User Story 3 — Read the actual measurement (P1)
@@ -39,7 +39,7 @@ The [Prometheus naming guidance](https://prometheus.io/docs/practices/naming/) d
 
 - **FR-001** The collector binds every built-in and third-party selection as in story 1. Use the existing `usage_limits.providers` group for declarative selection only. The entry name is the alias. Its value names the approved built-in module and class exactly. Read the value as metadata. This supersedes executable third-party registration in U4 and baseline FR-005. Internal approved readers remain subject to U3 and U5.
 - **FR-002** Publish quota rows only for source percentages, complements of remaining fractions, or usage divided by a positive limit for the same quantity, unit, scope and period. Preserve real zero and exhaustion. Rounding must not create either endpoint for partial usage. Reject malformed measurements and absent required windows. A disabled window cannot borrow another window's measurement.
-- **FR-003** Apply FR-002 to Antigravity and Agy Secret Pool bucket fractions, Claude and Codex reported windows, Copilot premium remaining percentage, Ollama and OpenCode Go meters, Cursor plan and enabled on-demand counters, Kiro usage and bonus counters, Freebuff daily spend and active lease time, OpenMath USD windows, OpenRouter daily requests and Trae basic and bonus counters. Derive active lease duration from admission and expiry. Preserve optional window omissions. Zero denominators supply no percentage. An expected quota source without usable measurements fails.
+- **FR-003** Apply FR-002 to Antigravity and Agy Secret Pool bucket fractions, Claude and Codex reported windows, Copilot premium remaining percentage, OpenCode Go meters, Cursor plan and enabled on-demand counters, Kiro usage and bonus counters, Freebuff daily spend and active lease time, OpenMath USD windows, OpenRouter daily requests and Trae basic and bonus counters. Derive active lease duration from admission and expiry. Preserve optional window omissions. Zero denominators supply no percentage. An expected quota source without usable measurements fails.
 - **FR-004** Preserve Claude Console's signed USD balance, grant amounts, expiry and positive-balance sufficiency from feature 001. Grant shares require actual grants. A total without a grant denominator displays money alone, including the overdrawn −$3.04 example. This supersedes feature 001 FR-005's unconditional exhausted percentage.
 - **FR-005** Apply story 3 to the remaining three sources. Distinguish model health, credit sufficiency and server-reported blocks by name and scope. A usage percentage alone never establishes service access. Preserve quota reset notifications for measured windows. An idle anchor must use actual evidence and a fresh acquisition after success. No availability announcement may rely on an unsupported inference.
 - **FR-006** Use the existing version 1 collection envelope, snapshot names and account, status, metadata, errors, saved resets, rows and availability. Keep source and account identity in the availability projection. Hosted JSON consumers read the same collection. The repository's hosted acceptance uses captured sources without credentials. No separate hosted application is defined here.
@@ -51,7 +51,6 @@ Round to the nearest whole percent with ties to even. Bound positive partial use
 
 | Source | Required measurements and allowed omissions |
 | --- | --- |
-| Ollama | Both session and weekly percentages. Either reset may be absent. With explicit anchoring, only a zero session meter with no session reset and a weekly meter below exhaustion qualifies as idle. An absent reset alone never qualifies. |
 | Antigravity and Agy Secret Pool | At least one enabled bucket. Use each enabled bucket's own fraction. Reset and disabled buckets may be absent. |
 | Claude | At least one limit or spend window. Individual scoped windows and a null spend window may be absent. |
 | Codex | Primary window. Secondary and additional limits may be absent. Each reported additional limit requires its primary. |
@@ -72,5 +71,5 @@ A source is a collector-approved upstream contract. A selection is a name for th
 ## Success Criteria
 
 - **SC-001** An extension cannot publish even a plausible fictional 30 percent through any selection or consumer in story 1.
-- **SC-002** Both Ollama commands distinguish zero from absence. Failed collection cannot display cached success or affect another account.
+- **SC-002** Dedicated and aggregate commands distinguish zero from absence. Failed collection cannot display cached success or affect another account.
 - **SC-003** Each registered source has captured or verified boundary evidence for its facts and failures. Terminal and structured reports agree on values, scope, and unsupported claims. Hosted checks require no personal credentials. Changed live acquisition or authentication requires proof with the configured service.

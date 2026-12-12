@@ -70,7 +70,6 @@ field in `usage-limits providers list --json` is false.
 | DeepSeek | API key + balance query | Set `DEEPSEEK_API_KEY` environment variable |
 | Freebuff | CLI profile / credential store | Log in through the Freebuff CLI; install Bun for keychain-backed profiles |
 | Kiro | SQLite | Have Kiro CLI installed and logged in |
-| Ollama Cloud | Cookie scrape | Visit ollama.com and log in via Chromium |
 | OpenCode Go | Cookie scrape | Visit opencode.ai and log in via Chromium |
 | OpenCode Zen | API probe | Nothing — pings a free endpoint, no auth needed |
 | OpenMath | OpenMath session | Run `usage-limits login openmath` |
@@ -225,19 +224,6 @@ granted and topped-up amounts. DeepSeek reports whether the balance is sufficien
 - **Setup**: Set the `DEEPSEEK_API_KEY` environment variable.
 
 - **Note**: An unset `DEEPSEEK_API_KEY` raises `KeyError`; the collection reports a provider error, not an empty successful balance. Set the key before running `usage-limits --provider deepseek`.
-
-### Ollama Cloud
-
-Reads session and weekly usage meters from the Ollama settings page with
-the Chromium session cookie. Both percentages must be present. A page with
-only credit controls yields an error. A reported zero stays zero. With
-`--anchor`, an idle session requires zero session usage, no session reset
-and weekly usage below the limit.
-
-- **Setup**: Visit [ollama.com](https://ollama.com) in Chromium and log in.
-  The session cookie must be present — the tool does not open a browser for you.
-
-- **No local file to configure**: the cookie is read from the Chromium cookie store.
 
 ### OpenCode Go
 

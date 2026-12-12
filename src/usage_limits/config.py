@@ -97,10 +97,6 @@ class KiroSettings(BaseModel):
     usage_endpoint: str = "https://q.us-east-1.amazonaws.com/getUsageLimits"
 
 
-class OllamaSettings(BaseModel):
-    settings_url: str = "https://ollama.com/settings"
-
-
 class DeepseekSettings(BaseModel):
     api_base: str = "https://api.deepseek.com"
     balance_endpoint: str = "/user/balance"
@@ -158,7 +154,6 @@ class Settings(BaseModel):
     copilot: CopilotSettings = CopilotSettings()
     cursor: CursorSettings = CursorSettings()
     kiro: KiroSettings = KiroSettings()
-    ollama: OllamaSettings = OllamaSettings()
     deepseek: DeepseekSettings = DeepseekSettings()
     opencode: OpenCodeSettings = OpenCodeSettings()
     trae: TraeSettings = TraeSettings()

@@ -12,7 +12,7 @@ Add a `claude-console` provider that reads the Chromium session cookies of `plat
 
 **Language/Version**: Python 3.12+
 
-**Primary Dependencies**: `requests`, `browser_cookie3` (already used by the Ollama and OpenCode Go providers), `pydantic` (`UsageRow`)
+**Primary Dependencies**: `requests`, `browser_cookie3` (already used by the OpenCode Go provider), `pydantic` (`UsageRow`)
 
 **Storage**: the shared fetch cache in the provider state directory (base class); nothing new
 
@@ -47,7 +47,7 @@ Result: pass. Re-checked after design: pass.
 
 - **Availability needs the balance.** `UsageProvider.availability(rows)` sees only rows; the total row's rounded percent cannot express "amount > 0" exactly (1 cent left of $200 rounds to 100%). Decision: change the base signature to `availability(self, raw: ProviderRaw, rows)` (the alias `saved_resets` already uses; overrides use their provider's raw TypedDict), pass `raw` from `collect_snapshot`, and update the three existing overrides (antigravity, chatgpt_pro, openrouter) and their test call sites to pass `raw`. This is one general mechanism; `metadata(raw, rows)` already has the same shape. Rejected: storing the raw response on the instance during collection (hidden state; availability then untestable without a live fetch).
 - **Endpoints**: module constants in `providers/claude_console.py` (`https://platform.claude.com/api/organizations` and `.../{uuid}/prepaid/credits`), as `providers/claude.py` keeps `CLAUDE_USAGE_URL`. No config section: the spec adds no setting.
-- **Cookies**: `browser_cookie3.chromium(domain_name=CONSOLE_COOKIE_DOMAIN)` (module constant `platform.claude.com`) yields the cookies, collected into a name→value dict passed to `requests` as `cookies=`; a browser `User-Agent` and `Accept: application/json` header as in the Ollama provider.
+- **Cookies**: `browser_cookie3.chromium(domain_name=CONSOLE_COOKIE_DOMAIN)` (module constant `platform.claude.com`) yields the cookies, collected into a name→value dict passed to `requests` as `cookies=`; a browser `User-Agent` and `Accept: application/json` header.
 - **Organization selection**: `fetch_raw` unpacks the single organization whose `capabilities` contain `"api"` (`ValueError` when there is not exactly one), requests its credits and calls `raise_for_status()`.
 - **Money**: `minor / 10**exponent` formatted with `exponent` decimals; prefix `$` when `currency == "USD"`, else `"<currency> "`. Exponent from `balance.credits.exponent`.
 - **Overdrawn balance**: With no grants, show only the signed USD amount, such as `-$3.04`.

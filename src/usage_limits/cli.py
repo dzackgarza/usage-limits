@@ -23,7 +23,6 @@ __all__ = [
     "cursor_main",
     "kiro_main",
     "main",
-    "ollama_main",
     "opencode_main",
     "opencode_zen_main",
     "openmath_main",
@@ -88,7 +87,6 @@ def doctor() -> None:
     has_errors = False
 
     for result in results:
-        # Component header
         icon = "\u2705" if result.status == "ok" else "\u274c"
         style = "green" if result.status == "ok" else "red"
         console.print(f"{icon}  [bold {style}]{result.component}[/bold {style}]")
@@ -243,10 +241,6 @@ def codex_main() -> None:
 
 def antigravity_main() -> None:
     _provider_alias("antigravity", supports_anchor=False)
-
-
-def ollama_main() -> None:
-    _provider_alias("ollama", supports_anchor=True)
 
 
 def opencode_main() -> None:
