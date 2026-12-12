@@ -5,9 +5,18 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from usage_limits.providers.ollama import OllamaProvider
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
+
+def test_ollama_availability_requires_usage_windows() -> None:
+    provider = OllamaProvider()
+    raw = {"html": "<main><h1>Usage</h1><h2>Usage credits</h2></main>"}
+    with pytest.raises(ValueError):
+        provider.availability(raw, provider.to_rows(raw))
 
 
 def test_ollama_to_rows_extracts_session_and_weekly_windows() -> None:
