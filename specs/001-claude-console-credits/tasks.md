@@ -30,3 +30,17 @@ Acceptance for U1: `just test-file` passes for `tests/test_claude_console.py` an
 - [x] T009 Replace the test-only `cookie_domain` attribute with a module constant and delete the simulated missing-session test (unrequested)
 - [x] T010 Delete `debt.md` (unrequested)
 - [x] T011 Own the work unit on issue dzackgarza/usage-limits#20 per AGENTS.md planning migration (missing)
+
+### Unit 2: T012,T013,T014
+
+Paths: specs/001-claude-console-credits/tasks.md
+
+Prerequisites: U1 and the existing Claude Console AGS consumer. The usage-limits commit carries this task record; the AGS source and proofs are delivered in the consumer checkout.
+
+- [ ] T012 [F01] Exercise the real AGS provider icon and popover with the Claude Console JSON contract for positive, zero and overdrawn balances. Add `src/lib/__tests__/claude-console-usage-harness.tsx` and `claude-console-usage.test.ts`, preserving the actual currency signs and amounts through the rendered widgets. Collect and inspect the rendered snapshots and screenshots under the run's artifact directory.
+- [ ] T013 [F02] Through the same real consumer boundary, render a mixed collection with a failed Claude Console snapshot and a successful other provider. Assert the original error remains visible and the other provider's results remain unchanged. Do not substitute a fabricated balance or an isolated helper check.
+- [ ] T014 [F03] Replace the `metadata.balance as number` escape with a typed Zod contract at the collection boundary and numeric validation at display. Keep the existing dynamic provider model and visible-fetch-error behavior; do not add a provider-specific layout or a second balance implementation.
+
+Acceptance for Unit 2: from `/home/dzack/dotfiles`, `just test-file src/lib/__tests__/claude-console-usage.test.ts` runs the positive, zero, overdrawn and mixed-error cases with no failures within 60 seconds and retains its native output. The positive, zero and overdrawn label texts are exactly `$144.57`, `$0.00` and `-$3.04`. The error snapshot exposes its original error, and the other provider's rendered usage remains. The PNGs and structural snapshots are opened and inspected, and `control-center.tsx` contains no `metadata.balance` type assertion.
+
+Repair contract for native run 8ce4ea90: the mixed-error red proof shows that an error snapshot has no balance while the unavailable icon branch nevertheless formats it. Restore the existing generic error path by skipping balance presentation for a provider with errors. Preserve the accepted design in `.specify/workflows/runs/8ce4ea90/product-design.md`, the unchanged mixed-error regression, the exact successful balance labels, and the original collection failure. Rerun that same regression after the guard to prove that both the original error and the other provider's usage render. Do not add error metadata, a fallback balance, a provider-specific layout, or any specification change.
