@@ -19,12 +19,28 @@ from usage_limits.providers.kiro import (
     KiroProvider,
     KiroRefreshResponse,
     KiroStoredToken,
+    KiroUsageResponse,
 )
+from usage_limits.table import measured_percent
+
+
+def test_captured_ordinary_credit_measurement_and_reset() -> None:
+    fixture = Path(__file__).parent / "fixtures/kiro-usage.json"
+    raw = cast(KiroUsageResponse, json.loads(fixture.read_text()))
+
+    (row,) = KiroProvider().to_rows(raw)
+
+    assert (row.identifier, row.pct_used, row.reset_at, row.is_exhausted) == (
+        "Kiro (Credit)",
+        100,
+        datetime.fromtimestamp(1780272000, tz=UTC),
+        True,
+    )
 
 
 def test_active_trial_keeps_its_own_denominator() -> None:
     fixture = Path(__file__).parent / "fixtures/kiro-usage.json"
-    raw = json.loads(fixture.read_text())
+    raw = cast(KiroUsageResponse, json.loads(fixture.read_text()))
     (credit,) = raw["usageBreakdownList"]
     credit["usageLimit"] = 0
     credit["freeTrialInfo"]["freeTrialStatus"] = "ACTIVE"
@@ -36,19 +52,25 @@ def test_active_trial_keeps_its_own_denominator() -> None:
 
 @pytest.mark.live
 def test_kiro_live_api() -> None:
-    """Kiro fetch_raw + to_rows against live API must produce valid rows."""
+    """Live ordinary credit observations map to their exact measured rows."""
     provider = KiroProvider()
     raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
-    assert len(raw["usageBreakdownList"]) >= 1
-
-    assert len(rows) >= 1
-
-    for row in rows:
-        assert row.identifier is not None
-        assert row.pct_used >= 0
-        assert isinstance(row.is_exhausted, bool)
+    for breakdown in raw["usageBreakdownList"]:
+        if breakdown["resourceType"] != "CREDIT" or breakdown["usageLimit"] == 0:
+            continue
+        (row,) = [
+            row
+            for row in rows
+            if row.identifier == f"Kiro ({breakdown['displayName']})"
+        ]
+        assert row.pct_used == measured_percent(
+            breakdown["currentUsage"], breakdown["usageLimit"]
+        )
+        assert row.reset_at == datetime.fromtimestamp(
+            breakdown["nextDateReset"], tz=UTC
+        )
 
 
 def test_kiro_reads_current_social_token_schema(tmp_path: Path) -> None:

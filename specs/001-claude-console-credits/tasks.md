@@ -64,3 +64,11 @@ Paths: specs/001-claude-console-credits/debt.md, specs/001-claude-console-credit
 - [x] T016 Record audit-4 F02 as one row in `specs/001-claude-console-credits/debt.md`, retaining the historical workflow departure of `c5aa5cb` and its lack of a substantive implementation or acceptance correction. Do not add a new tracker, change the governance artifacts or claim the debt is closed.
 
 Acceptance for Unit 4: the owning feature directory has exactly one debt row for this finding, its source and nonholding disposition. Verify the documentation diff and `git diff --check`; no behavioral test, plan change or independent review of this record alone is required.
+
+### Unit 5: T017
+
+Paths: tests/test_kiro.py, specs/001-claude-console-credits/tasks.md
+
+- [x] T017 Apply audit-5 F03. In `tests/test_kiro.py`, pass the unchanged `fixtures/kiro-usage.json` capture through `to_rows` and assert exactly `Kiro (Credit)`, 100%, the real `nextDateReset` and exhaustion. Retain the separate trial-denominator proof. Replace shape-only live assertions with exact ordinary-credit measurement and reset comparisons for applicable reported nonzero limits. Keep optional unreported meters out of required observations; do not edit the fixture or provider.
+
+Acceptance for Unit 5: `just test-file tests/test_kiro.py` passes the complete captured ordinary-credit proof, existing active-trial proof and live source-derived measurement comparison. `just check-file tests/test_kiro.py` passes. No new quota, fixture, denominator or availability state is fabricated.
