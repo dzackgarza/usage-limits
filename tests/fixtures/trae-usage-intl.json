@@ -1,0 +1,74 @@
+{
+  "billing_version": 3,
+  "is_dollar_usage_billing": true,
+  "is_pay_freshman": true,
+  "trial_status": {
+    "is_eligible_for_trial": false,
+    "is_in_trial": false,
+    "trial_end_time": 1740921647
+  },
+  "user_entitlement_pack_list": [
+    {
+      "display_desc": "Free plan",
+      "entitlement_base_info": {
+        "charge_amount": 0,
+        "currency": 0,
+        "end_time": 1793491199,
+        "ent_status": 0,
+        "product_extra": {
+          "subscription_extra": {
+            "period_type": 0,
+            "quota": {
+              "advanced_model_request_limit": 1000,
+              "auto_completion_limit": 5000,
+              "basic_usage_limit": 1,
+              "bonus_usage_limit": 0,
+              "credits_limit": 0,
+              "enable_solo_agent": true,
+              "enable_solo_builder": true,
+              "enable_solo_coder": true,
+              "enable_solo_lite": true,
+              "enable_solo_web": true,
+              "no_bonus_quota": true,
+              "premium_model_fast_request_limit": 10,
+              "premium_model_slow_request_limit": 50,
+              "solo_agent_parallel_limit": 2
+            }
+          }
+        },
+        "product_id": 0,
+        "product_type": 0,
+        "quota": {
+          "advanced_model_request_limit": 1000,
+          "auto_completion_limit": 5000,
+          "basic_usage_limit": 1,
+          "bonus_usage_limit": 0,
+          "credits_limit": 0,
+          "enable_solo_agent": true,
+          "enable_solo_builder": true,
+          "enable_solo_coder": true,
+          "enable_solo_lite": true,
+          "enable_solo_web": true,
+          "no_bonus_quota": true,
+          "premium_model_fast_request_limit": 10,
+          "premium_model_slow_request_limit": 50,
+          "solo_agent_parallel_limit": 2
+        },
+        "start_time": 1790812800
+      },
+      "expire_time": 0,
+      "is_hide": false,
+      "is_last_period": false,
+      "next_billing_time": 0,
+      "source_id": "",
+      "status": 1,
+      "usage": {
+        "basic_usage_amount": 0.00059,
+        "bonus_usage_amount": 0,
+        "credits_amount": 0,
+        "is_flash_consuming": true
+      },
+      "yearly_expire_time": 0
+    }
+  ]
+}

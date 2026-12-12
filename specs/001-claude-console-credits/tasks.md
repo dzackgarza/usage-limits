@@ -72,3 +72,11 @@ Paths: tests/test_kiro.py, specs/001-claude-console-credits/tasks.md
 - [x] T017 Apply audit-5 F03. In `tests/test_kiro.py`, pass the unchanged `fixtures/kiro-usage.json` capture through `to_rows` and assert exactly `Kiro (Credit)`, 100%, the real `nextDateReset` and exhaustion. Retain the separate trial-denominator proof. Replace shape-only live assertions with exact ordinary-credit measurement and reset comparisons for applicable reported nonzero limits. Keep optional unreported meters out of required observations; do not edit the fixture or provider.
 
 Acceptance for Unit 5: `just test-file tests/test_kiro.py` passes the complete captured ordinary-credit proof, existing active-trial proof and live source-derived measurement comparison. `just check-file tests/test_kiro.py` passes. No new quota, fixture, denominator or availability state is fabricated.
+
+### Unit 6: T018
+
+Paths: tests/test_trae.py, tests/fixtures/trae-usage-intl.json, specs/001-claude-console-credits/tasks.md
+
+- [x] T018 Apply audit-5 F02. Restore the byte-exact authenticated Trae quota capture from `e788866b1c82c66c38b8e368eafd34f9a955e6cb:tests/fixtures/trae-usage-intl.json`. Use its unchanged real fields to assert `Trae Basic (30d)`, 1% (0.00059 of 1, with positive partial usage preserved), reset `2026-11-01T00:00:00Z` (the actual `end_time` plus one), and no bonus rows with measured zero bonus limit. Replace the constructed normalization response and weak live case with this verified parser proof. Preserve the actual HTTP 401 attempt as authentication evidence only, not a successful current measurement. Fetch and authentication code is unchanged, so captured-response proof is the applicable required boundary. Do not fabricate enabled bonus or substitute arbitrary reset or count values.
+
+Acceptance for Unit 6: `just test-file tests/test_trae.py` passes the verified real capture and remaining owned routing failures and region checks. `just check-file tests/test_trae.py` passes. The archived real response and all meter values remain unchanged. The failed live request is retained but not represented as successful fresh quota evidence; no provider production edit occurs without a meaningful red regression.

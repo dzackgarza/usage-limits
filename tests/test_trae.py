@@ -1,57 +1,33 @@
-"""Provider normalization test for Trae.
-
-Exercises the fetch_raw -> to_rows pipeline against the live API.
-The Trae provider reads encrypted auth from storage.json,
-decrypts it using ByteCrypto (AES-128-CBC), and calls the
-ide_user_ent_usage endpoint to get per-plan quota data.
-"""
+"""Trae measurement normalization and local authentication-routing tests."""
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-from usage_limits.providers.trae import TraeProvider
+from usage_limits.providers.trae import TraeProvider, TraeUsageResponse
 
 
-def test_distinct_basic_and_bonus_meters() -> None:
-    pack = {
-        "entitlement_base_info": {
-            "product_type": 1,
-            "end_time": 1780271999,
-            "product_extra": {
-                "subscription_extra": {
-                    "quota": {"basic_usage_limit": 40, "bonus_usage_limit": 10}
-                }
-            },
-        },
-        "usage": {"basic_usage_amount": 30, "bonus_usage_amount": 1},
-    }
-    basic, bonus = TraeProvider().to_rows({"user_entitlement_pack_list": [pack]})
-    assert basic.identifier == "Trae Basic (30d)"
-    assert basic.pct_used == 75
-    assert bonus.identifier == "Trae Bonus (30d)"
-    assert bonus.pct_used == 10
-    assert basic.reset_at.timestamp() == bonus.reset_at.timestamp() == 1780272000
+def test_captured_basic_usage_and_disabled_bonus_meter() -> None:
+    """Authenticated capture: $0.00059 basic usage, no bonus quota.
 
+    Source: https://github.com/misakano7545/traework2api-panel/blob/caa7c62095a6e90a8f34b1d92b6e91f4a536f2cc/internal/upstream/testdata/ent_usage-intl.json
+    """
+    fixture = Path(__file__).parent / "fixtures/trae-usage-intl.json"
+    raw = cast(TraeUsageResponse, json.loads(fixture.read_text()))
 
-@pytest.mark.live
-def test_trae_live_api() -> None:
-    """Trae fetch_raw + to_rows against live API must produce valid rows."""
-    provider = TraeProvider()
-    raw = provider.fetch_raw()
-    rows = provider.to_rows(raw)
+    (row,) = TraeProvider().to_rows(raw)
 
-    assert len(raw["user_entitlement_pack_list"]) >= 1
-
-    assert len(rows) >= 0
-
-    for row in rows:
-        assert row.identifier is not None
-        assert row.pct_used >= 0
-        assert isinstance(row.is_exhausted, bool)
-        assert row.reset_at is not None, f"reset_at is None for {row.identifier}"
+    assert (row.identifier, row.pct_used, row.reset_at, row.is_exhausted) == (
+        "Trae Basic (30d)",
+        1,
+        datetime(2026, 11, 1, tzinfo=UTC),
+        False,
+    )
 
 
 def test_trae_routes_current_storage_to_account_region() -> None:
