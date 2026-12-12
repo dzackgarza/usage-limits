@@ -56,3 +56,11 @@ Prerequisites: Unit 2. This applies audit-4 F01 to the retained FR-013 acceptanc
 - [x] T015 [US1] In `tests/test_claude_console.py::test_overdrawn_balance_has_no_grant_denominator`, preserve `rows == []` and replace the balance-only metadata assertion with exact equality to `organization_uuid` `00000000-0000-4000-8000-000000000001`, `organization_name` `Console Org`, `currency` `USD`, `balance` `-3.04` and `grants` `[]`. Change no production code, fixture or percentage behavior.
 
 Acceptance for Unit 3: `just test-file tests/test_claude_console.py test_overdrawn_balance_has_no_grant_denominator` passes the exact metadata and no-grant assertions through the captured overdrawn response. `just check-file tests/test_claude_console.py` passes. Existing metadata already supplies these observations; do not manufacture a red failure or add fallback data.
+
+### Unit 4: T016
+
+Paths: specs/001-claude-console-credits/debt.md, specs/001-claude-console-credits/tasks.md
+
+- [x] T016 Record audit-4 F02 as one row in `specs/001-claude-console-credits/debt.md`, retaining the historical workflow departure of `c5aa5cb` and its lack of a substantive implementation or acceptance correction. Do not add a new tracker, change the governance artifacts or claim the debt is closed.
+
+Acceptance for Unit 4: the owning feature directory has exactly one debt row for this finding, its source and nonholding disposition. Verify the documentation diff and `git diff --check`; no behavioral test, plan change or independent review of this record alone is required.
