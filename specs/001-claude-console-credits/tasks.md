@@ -88,3 +88,11 @@ Paths: tests/test_cursor.py, tests/fixtures/cursor-usage-summary.json, specs/001
 - [x] T019 Apply audit-5 F01. Use the verified live-Ultra `SAMPLE` published at `akitaonrails/ai-usagebar` `39689bf553a02e5c01f06d0d0bdd2f41d6447198`, `src/cursor/types.rs`, as a real current usage-summary capture. Assert exact rows for plan usage 40000/40000 at 100%, reset `2026-08-04T00:35:51Z`, and enabled on-demand usage 1785/35000 at 5% with no reset. Replace shape-only local live assertions that cannot currently obtain credentials and replace or clearly distinguish the unverified constructed on-demand case. Preserve the real capture and applicable fields; do not invent missing credentials, a disabled meter or different measurements. The local `state.vscdb` missing-database attempt is setup evidence only, not a successful live observation.
 
 Acceptance for Unit 7: `just test-file tests/test_cursor.py` passes the published real-response normalization and remaining owned checks. `just check-file tests/test_cursor.py` passes. Do not represent the public verified capture as a new local service request or require unavailable optional observations.
+
+### Unit 8: T020 — reproduce unsupported availability
+
+Paths: specs/001-claude-console-credits/tasks.md
+
+- [x] T020 Apply audit-6 F02 as a red regression in the real AGS widgets. Mixed-provider evidence keeps its real Gemini quota but omits unsupported availability. A successful history-only snapshot with no quota rows and no availability entry must report `Availability unknown`, not infer availability from quota or successful collection. Preserve all positive, zero, overdrawn and original HTTP 403 observations. Inspect the actual unknown and mixed tooltips plus native icon state from the production widgets.
+
+Acceptance for Unit 8: the unchanged GTK fixture path fails the intended unknown-availability assertions before any production fix. From `/home/dzack/dotfiles`, `just test-file src/lib/__tests__/claude-console-usage.test.ts` retains the red result and the actual tooltips, sections, state and textures. Commit this proof before changing the consumer.
