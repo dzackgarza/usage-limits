@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from usage_limits.table import ModelAvailability, UsageRow
 
@@ -53,7 +53,7 @@ class ProviderSnapshot(BaseModel):
     availability: list[ModelAvailability] = Field(default_factory=list)
     account: str | None = None
     saved_resets: SavedResets | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
     errors: list[ProviderError] = Field(default_factory=list)
 
     model_config = ConfigDict(frozen=True)
@@ -73,11 +73,12 @@ class AvailabilitySnapshot(BaseModel):
     """Availability-focused view of a provider snapshot."""
 
     provider: str
+    account: str | None = None
     display_name: str
     status: Literal["ok", "error", "rate_limited"]
     availability: list[ModelAvailability] = Field(default_factory=list)
     saved_resets: SavedResets | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
     errors: list[ProviderError] = Field(default_factory=list)
 
     model_config = ConfigDict(frozen=True)
@@ -87,6 +88,7 @@ class AvailabilitySnapshot(BaseModel):
         """Drop usage rows and keep the availability contract only."""
         return cls(
             provider=snapshot.provider,
+            account=snapshot.account,
             display_name=snapshot.display_name,
             status=snapshot.status,
             availability=snapshot.availability,

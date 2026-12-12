@@ -6,13 +6,13 @@ import json
 import subprocess
 import tempfile
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote
 
 import requests
+from pydantic import JsonValue
 
 from usage_limits.config import settings
 from usage_limits.contracts import ProviderSnapshot, SavedResets
@@ -20,17 +20,14 @@ from usage_limits.table import ModelAvailability, UsageRow, UsageTable
 
 __all__ = ["ProviderAccount", "UsageProvider"]
 
-type ProviderRaw = Any
-
-
-def _write_json_atomic(path: Path, payload: Any) -> None:
+def _write_json_atomic[Payload](path: Path, payload: Payload) -> None:
     """Write JSON via a temp file + rename so a crash can't leave a truncated file."""
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload))
     tmp.replace(path)
 
 
-class UsageProvider(ABC):
+class UsageProvider[Raw](ABC):
     """Abstract base for all usage-limit providers."""
 
     slug: str
@@ -53,11 +50,11 @@ class UsageProvider(ABC):
         self._state_path.mkdir(parents=True, exist_ok=True)
 
     @abstractmethod
-    def fetch_raw(self) -> Any:
+    def fetch_raw(self) -> Raw:
         """Fetch raw usage data from an external API or CLI."""
 
     @abstractmethod
-    def to_rows(self, raw: Any) -> list[UsageRow]:
+    def to_rows(self, raw: Raw) -> list[UsageRow]:
         """Convert provider data into uniform usage rows."""
 
     @abstractmethod
@@ -76,11 +73,11 @@ class UsageProvider(ABC):
         """Return the subprocess command used to anchor idle windows."""
         return None
 
-    def metadata(self, raw: Any, rows: list[UsageRow]) -> dict[str, Any]:
+    def metadata(self, raw: Raw, rows: list[UsageRow]) -> Mapping[str, JsonValue]:
         """Return provider-specific structured metadata."""
         return {}
 
-    def saved_resets(self, raw: ProviderRaw, *, at: datetime) -> SavedResets | None:
+    def saved_resets(self, raw: Raw, *, at: datetime) -> SavedResets | None:
         """Return saved reset counts when the provider reports them."""
         return None
 
@@ -100,7 +97,7 @@ class UsageProvider(ABC):
         return max(reset_times) if reset_times else None
 
     def availability(
-        self, raw: ProviderRaw, rows: list[UsageRow]
+        self, raw: Raw, rows: list[UsageRow]
     ) -> list[ModelAvailability]:
         """Return normalized provider availability entries."""
         available_now = self._available_now(rows)
@@ -112,47 +109,6 @@ class UsageProvider(ABC):
                 available_when=available_when,
             )
         ]
-
-    def collect_raw_and_rows(
-        self, *, anchor: bool = False
-    ) -> tuple[Any, list[UsageRow]]:
-        """Fetch provider data (with caching) and optionally anchor the active window."""
-        raw, last_updated = self._fetch_with_cache()
-
-        rows = self.to_rows(raw)
-
-        if anchor and self.should_anchor(rows):
-            command = self.anchor_command()
-            if command and self._anchor_window(command):
-                raw, last_updated = self._fetch_with_cache(force=True)
-                rows = self.to_rows(raw)
-
-        self._last_updated = last_updated
-        return raw, rows
-
-    def collect_snapshot(
-        self,
-        *,
-        notify: bool = False,
-        anchor: bool = False,
-    ) -> ProviderSnapshot:
-        """Collect a normalized provider snapshot."""
-        raw, rows = self.collect_raw_and_rows(anchor=anchor)
-        if notify:
-            self.notify_always(rows)
-            self._handle_notifications(rows)
-        meta = self.metadata(raw, rows)
-        if self._last_updated is not None:
-            meta["last_updated"] = self._last_updated.isoformat()
-        return ProviderSnapshot(
-            provider=self.slug,
-            display_name=self.name,
-            status="ok",
-            rows=rows,
-            availability=self.availability(raw, rows),
-            saved_resets=self.saved_resets(raw, at=datetime.now(UTC)),
-            metadata=meta,
-        )
 
     def render(self, rows: list[UsageRow], title: str | None = None) -> None:
         """Render the provider rows as a Rich table."""
@@ -293,13 +249,11 @@ class UsageProvider(ABC):
         """Return the path to a named provider state file."""
         return self._state_path / f"{name}.json"
 
-    _last_updated: datetime | None = None
-
     def _get_cache_path(self) -> Path:
         """Path to the fetch-result cache file."""
         return self._state_file("_fetch_cache")
 
-    def _read_cache(self, *, ignore_ttl: bool = False) -> tuple[Any, datetime] | None:
+    def _read_cache(self, *, ignore_ttl: bool = False) -> tuple[Raw, datetime] | None:
         """Return (raw, last_updated) if a cache entry with data exists, else None.
 
         Returns None for entries that contain an error (``error_type``
@@ -330,7 +284,7 @@ class UsageProvider(ABC):
             return None
         return raw, last_updated
 
-    def _write_cache(self, raw: Any) -> datetime:
+    def _write_cache(self, raw: Raw) -> datetime:
         """Persist raw fetch data with the current timestamp, clearing any prior error.
 
         Returns ``now``.
@@ -352,7 +306,7 @@ class UsageProvider(ABC):
         now = datetime.now(UTC)
         path = self._get_cache_path()
 
-        entry: dict[str, Any] = {
+        entry: dict[str, JsonValue] = {
             "raw": None,
             "error_type": type(exc).__name__,
             "error_message": str(exc),
@@ -363,7 +317,7 @@ class UsageProvider(ABC):
         _write_json_atomic(path, entry)
         return now
 
-    def _fetch_with_cache(self, *, force: bool = False) -> tuple[Any, datetime]:
+    def _fetch_with_cache(self, *, force: bool = False) -> tuple[Raw, datetime]:
         """Return (raw, last_updated), reading from cache when possible.
 
         Cached GOOD data is served within TTL to prevent API hammering.
@@ -391,7 +345,7 @@ class UsageProvider(ABC):
         return raw, last_updated
 
 
-class ProviderAccount(UsageProvider, ABC):
+class ProviderAccount[Raw](UsageProvider[Raw], ABC):
     """Provider bound to a specific account.
 
     Single-account providers use ``account_id="default"``.
@@ -409,13 +363,9 @@ class ProviderAccount(UsageProvider, ABC):
         return account_path / "_fetch_cache.json"
 
     def collect_snapshot(
-        self,
-        *,
-        notify: bool = False,
-        anchor: bool = False,
+        self, *, notify: bool = False, anchor: bool = False
     ) -> ProviderSnapshot:
-        snap = super().collect_snapshot(notify=notify, anchor=anchor)
-        return snap.model_copy(update={"account": self.account_id})
+        return collect_account(self, notify=notify, anchor=anchor)
 
     @classmethod
     def resolve_accounts(cls) -> Sequence[ProviderAccount]:
@@ -425,3 +375,31 @@ class ProviderAccount(UsageProvider, ABC):
         Multi-account providers override to return one per account.
         """
         return [cls()]
+
+
+def collect_account[Raw](
+    reader: ProviderAccount[Raw], *, notify: bool, anchor: bool
+) -> ProviderSnapshot:
+    """Acquire evidence and publish one account through its approved reader."""
+    raw, observed = reader._fetch_with_cache()
+    rows = reader.to_rows(raw)
+    if anchor and reader.should_anchor(rows):
+        command = reader.anchor_command()
+        if command and reader._anchor_window(command):
+            raw, observed = reader._fetch_with_cache(force=True)
+            rows = reader.to_rows(raw)
+
+    snapshot = ProviderSnapshot(
+        provider=reader.slug,
+        display_name=reader.name,
+        account=reader.account_id,
+        status="ok",
+        rows=rows,
+        availability=reader.availability(raw, rows),
+        saved_resets=reader.saved_resets(raw, at=datetime.now(UTC)),
+        metadata={**reader.metadata(raw, rows), "last_updated": observed.isoformat()},
+    )
+    if notify:
+        reader.notify_always(rows)
+        reader._handle_notifications(rows)
+    return snapshot

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from importlib.metadata import entry_points
+from types import MappingProxyType
 from typing import Literal
 
 import requests
 
 from usage_limits.auth.session import configure_session_bus
-from usage_limits.base import ProviderAccount, UsageProvider
+from usage_limits.base import ProviderAccount, collect_account
 from usage_limits.contracts import (
     ProviderError,
     ProviderSnapshot,
@@ -44,7 +45,7 @@ __all__ = [
 ]
 
 
-FIRST_PARTY_PROVIDER_CLASSES: tuple[type[UsageProvider], ...] = (
+FIRST_PARTY_PROVIDER_CLASSES: tuple[type[ProviderAccount], ...] = (
     AgySecretPoolAccount,
     AntigravityAccount,
     ClaudeProvider,
@@ -64,32 +65,9 @@ FIRST_PARTY_PROVIDER_CLASSES: tuple[type[UsageProvider], ...] = (
     FreebuffProvider,
 )
 
-FIRST_PARTY_PROVIDERS: dict[str, type[UsageProvider]] = {
-    provider_class.slug: provider_class
-    for provider_class in FIRST_PARTY_PROVIDER_CLASSES
-}
-
-
-def _load_entry_point_providers() -> dict[str, type[UsageProvider]]:
-    """Load external providers registered via Python entry points."""
-    external: dict[str, type[UsageProvider]] = {}
-    for entry_point in entry_points(group="usage_limits.providers"):
-        loaded = entry_point.load()
-        if not isinstance(loaded, type) or not issubclass(loaded, UsageProvider):
-            continue
-        slug = getattr(loaded, "slug", entry_point.name)
-        if slug in FIRST_PARTY_PROVIDERS:
-            continue
-        external[slug] = loaded
-    return external
-
-
-def _provider_classes() -> dict[str, type[UsageProvider]]:
-    """Return the complete provider registry."""
-    providers = dict(FIRST_PARTY_PROVIDERS)
-    for slug, provider_class in _load_entry_point_providers().items():
-        providers.setdefault(slug, provider_class)
-    return providers
+FIRST_PARTY_PROVIDERS = MappingProxyType(
+    {reader.slug: reader for reader in FIRST_PARTY_PROVIDER_CLASSES}
+)
 
 
 INACTIVE_PROVIDERS: frozenset[str] = frozenset(
@@ -105,58 +83,41 @@ INACTIVE_PROVIDERS: frozenset[str] = frozenset(
 )
 
 
-def list_providers() -> list[RegisteredProvider]:
-    """List builtin and external providers."""
-    providers = [
-        RegisteredProvider(
-            provider=provider_class.slug,
-            display_name=provider_class.name,
-            module=provider_class.__module__,
-            source="builtin",
-            active=provider_class.slug not in INACTIVE_PROVIDERS,
-        )
-        for provider_class in FIRST_PARTY_PROVIDER_CLASSES
-    ]
-
-    for slug, provider_class in sorted(_load_entry_point_providers().items()):
-        providers.append(
-            RegisteredProvider(
-                provider=slug,
-                display_name=provider_class.name,
-                module=provider_class.__module__,
-                source="entry_point",
-            )
-        )
-
+def _provider_classes() -> dict[str, type[ProviderAccount]]:
+    providers = dict(FIRST_PARTY_PROVIDERS)
+    approved = {
+        f"{reader.__module__}:{reader.__name__}": reader
+        for reader in FIRST_PARTY_PROVIDER_CLASSES
+    }
+    for declaration in sorted(entry_points(group="usage_limits.providers"), key=lambda ep: ep.name):
+        if declaration.name in providers or declaration.value not in approved:
+            raise ValueError(f"Invalid provider declaration: {declaration}")
+        providers[declaration.name] = approved[declaration.value]
     return providers
 
 
-def get_provider_class(provider: str) -> type[UsageProvider]:
-    """Resolve a provider slug to its implementation class."""
-    providers = _provider_classes()
-    if provider not in providers:
-        available = ", ".join(sorted(providers))
-        raise ValueError(
-            f"Unknown provider {provider!r}. Available providers: {available}"
+def list_providers() -> list[RegisteredProvider]:
+    return [
+        RegisteredProvider(
+            provider=selection,
+            display_name=reader.name,
+            module=reader.__module__,
+            source="builtin" if selection == reader.slug else "entry_point",
+            active=reader.slug not in INACTIVE_PROVIDERS,
         )
-    return providers[provider]
+        for selection, reader in _provider_classes().items()
+    ]
 
 
-def _collect_single(
-    provider_class: type[UsageProvider],
-    *,
-    notify: bool = False,
-    anchor: bool = False,
-) -> ProviderSnapshot:
-    """Collect a snapshot from a single provider instance."""
-    if issubclass(provider_class, ProviderAccount):
-        instances = provider_class.resolve_accounts()
-        if not instances:
-            raise RuntimeError(
-                f"{provider_class.__name__}.resolve_accounts() returned empty list"
-            )
-        return instances[0].collect_snapshot(notify=notify, anchor=anchor)
-    return provider_class().collect_snapshot(notify=notify, anchor=anchor)
+def _resolve(provider: str, readers: dict[str, type[ProviderAccount]]) -> type[ProviderAccount]:
+    if provider not in readers:
+        available = ", ".join(sorted(readers))
+        raise ValueError(f"Unknown provider {provider!r}. Available providers: {available}")
+    return readers[provider]
+
+
+def get_provider_class(provider: str) -> type[ProviderAccount]:
+    return _resolve(provider, _provider_classes())
 
 
 def collect_provider(
@@ -165,37 +126,17 @@ def collect_provider(
     notify: bool = False,
     anchor: bool = False,
 ) -> ProviderSnapshot:
-    """Collect a normalized snapshot for one provider.
-
-    For multi-account ``ProviderAccount`` subclasses this returns the
-    snapshot for the first resolved account. Use ``collect_all`` to get
-    all accounts.
-    """
+    """Collect the first account of a selected source."""
     configure_session_bus()
-    provider_class = get_provider_class(provider)
-    return _collect_single(provider_class, notify=notify, anchor=anchor)
-
-
-def _resolve_instances(slug: str) -> list[UsageProvider]:
-    """Return provider instances for a slug, fanning out per account for multi-account."""
-    provider_class = get_provider_class(slug)
-    if issubclass(provider_class, ProviderAccount):
-        return list(provider_class.resolve_accounts())
-    return [provider_class()]
-
-
-def _collect_instance(
-    instance: UsageProvider,
-    *,
-    notify: bool = False,
-    anchor: bool = False,
-) -> ProviderSnapshot:
-    """Collect a snapshot from a single provider instance."""
-    return instance.collect_snapshot(notify=notify, anchor=anchor)
+    reader = get_provider_class(provider)
+    accounts = reader.resolve_accounts()
+    if not accounts:
+        raise RuntimeError(f"{reader.__name__}.resolve_accounts() returned empty list")
+    return collect_account(accounts[0], notify=notify, anchor=anchor)
 
 
 def _completed_snapshot(
-    instance: UsageProvider, future: Future[ProviderSnapshot]
+    instance: ProviderAccount, future: Future[ProviderSnapshot]
 ) -> ProviderSnapshot:
     """Publish each worker's outcome without discarding other providers."""
     error = future.exception()
@@ -212,7 +153,7 @@ def _completed_snapshot(
         provider=instance.slug,
         display_name=instance.name,
         status=status,
-        account=instance.account_id if isinstance(instance, ProviderAccount) else None,
+        account=instance.account_id,
         errors=[ProviderError(type=type(error).__name__.lower(), message=str(error))],
     )
 
@@ -225,20 +166,18 @@ def collect_all(
 ) -> UsageCollection:
     """Collect a normalized snapshot for one or more providers."""
     configure_session_bus()
-    selected = providers or [
-        provider.provider for provider in list_providers() if provider.active
-    ]
-
-    instances: list[UsageProvider] = []
-    for slug in selected:
-        instances.extend(_resolve_instances(slug))
+    readers = _provider_classes()
+    selected = (
+        dict.fromkeys(_resolve(name, readers) for name in providers)
+        if providers
+        else {reader: None for reader in FIRST_PARTY_PROVIDER_CLASSES if reader.slug not in INACTIVE_PROVIDERS}
+    )
+    instances = [account for reader in selected for account in reader.resolve_accounts()]
 
     snapshots: list[ProviderSnapshot] = []
     with ThreadPoolExecutor(max_workers=len(instances)) as pool:
         futures = {
-            pool.submit(
-                _collect_instance, instance, notify=notify, anchor=anchor
-            ): instance
+            pool.submit(collect_account, instance, notify=notify, anchor=anchor): instance
             for instance in instances
         }
         for future in as_completed(futures):

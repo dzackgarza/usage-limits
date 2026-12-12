@@ -38,6 +38,14 @@ provider authentication and collection logic.
 
 ## Provider coverage
 
+An installed package can declare a selection name in the
+`usage_limits.providers` entry-point group. For example,
+`work-claude = usage_limits.providers.claude:ClaudeProvider` selects Claude
+Code with its usual credentials, account and cache. The value must exactly
+identify a built-in reader. Duplicate names and unknown targets fail before
+collection. Selecting both names collects the source once. The collector reads
+the declaration without importing the package.
+
 Collection displays each provider's result separately.
 Failed providers show the original error type and message with no usage rows; successful providers remain visible.
 This applies to failures during a provider's collection. Errors before collection

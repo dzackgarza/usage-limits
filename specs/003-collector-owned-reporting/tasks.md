@@ -14,7 +14,7 @@ Paths: tests/test_collector.py
 
 Paths: src/usage_limits/registry.py, src/usage_limits/base.py, src/usage_limits/contracts.py, src/usage_limits/__init__.py, tests/test_base.py, tests/test_caching.py, README.md, AGENTS.md
 
-- [ ] T002 [US1] In registry.py resolve metadata against exact approved source references without imports, reject collisions and unknowns, and bind account acquisition and interpretation for both collection paths. Own successful publication outside extension control. Retain per-account cache and error handling in base.py, carry account through contracts.py projections and document the declaration in README.md. Run the unchanged T001 file once green. Existing cache and failure assertions remain required.
+- [x] T002 [US1] In registry.py resolve metadata against exact approved source references without imports, reject collisions and unknowns, and bind account acquisition and interpretation for both collection paths. Own successful publication outside extension control. Retain per-account cache and error handling in base.py, carry account through contracts.py projections and document the declaration in README.md. Run the unchanged T001 file once green. Existing cache and failure assertions remain required.
 
 ### Unit 3: T003
 
