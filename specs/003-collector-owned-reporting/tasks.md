@@ -29,3 +29,12 @@ The Ollama cases must distinguish idle zero without session reset from a partial
 Paths: src/usage_limits/providers/*.py, src/usage_limits/registry.py, src/usage_limits/base.py, src/usage_limits/table.py, src/usage_limits/contracts.py, tests/test_*.py, README.md, AGENTS.md
 
 - [x] T004 [US2, US3] Apply FR-002 and FR-003 to every quota reader and table.py. Require both Ollama meters before side effects. Preserve real zeros, partial endpoints, reset evidence and optional scopes. Reject missing and invalid required measurements. Omit disabled windows, derive lease duration from source timestamps and keep unsupported service claims out of availability and notifications. Preserve real quota reset notifications and post-anchor reacquisition. Exercise `just test-file tests/test_ollama.py` for zero, missing and malformed evidence. Update affected captured tests for actual source limits, failures, model scope, saved resets, account identity and unsupported claims. Verify both CLI failure surfaces and agreement with the hosted JSON contract under SC-001 through SC-003.
+
+## Phase 2: Convergence
+
+### Unit 5: T005, T006
+
+Paths: tests/test_copilot.py, tests/test_antigravity_client.py, tests/test_antigravity.py, tests/test_agy_secret.py
+
+- [x] T005 [US3] F01. Remove required measurements from the captured Copilot and pooled responses. Assert KeyError for Copilot, Antigravity and Agy Secret Pool.
+- [x] T006 [US3] F02. In tests/test_antigravity_client.py compare only enabled windows with their own fraction, scope and reset. Verify the focused live file and retain hosted proof for the missing measurements.

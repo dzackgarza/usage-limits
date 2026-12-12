@@ -18,6 +18,7 @@ import pytest
 
 from usage_limits.auth.store import CredentialStore
 from usage_limits.base import ProviderAccount
+from usage_limits.providers.agy_secret import AgySecretPoolAccount
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.registry import collect_all
 
@@ -54,6 +55,16 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
     assert claude_weekly.reset_at == datetime(2026, 6, 28, 23, 55, 58, tzinfo=UTC)
 
     assert claude_weekly.model == "Claude and GPT models"
+
+
+@pytest.mark.parametrize("reader", [AntigravityAccount, AgySecretPoolAccount])
+def test_missing_enabled_measurement_fails(reader: type[AntigravityAccount]) -> None:
+    raw = json.loads(
+        (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
+    )
+    del raw["groups"][0]["buckets"][0]["remainingFraction"]
+    with pytest.raises(KeyError):
+        reader(account_id="test@example.com").to_rows(raw)
 
 
 def test_antigravity_permodel_shape() -> None:
