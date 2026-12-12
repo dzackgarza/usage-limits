@@ -46,3 +46,13 @@ Acceptance for Unit 2: from `/home/dzack/dotfiles`, `just test-file src/lib/__te
 Repair contract for native run 8ce4ea90: the mixed-error red proof shows that an error snapshot has no balance while the unavailable icon branch nevertheless formats it. Restore the existing generic error path by skipping balance presentation for a provider with errors. Preserve the accepted design in `.specify/workflows/runs/8ce4ea90/product-design.md`, the unchanged mixed-error regression, the exact successful balance labels, and the original collection failure. Rerun that same regression after the guard to prove that both the original error and the other provider's usage render. Do not add error metadata, a fallback balance, a provider-specific layout, or any specification change.
 
 Repair contract for native run 7fdcb2a5: keep the shared balance reader and typed collection boundary. Present a signed monetary observation in a successful popover even when there are no quota rows, without inventing a percentage. Keep rich grant detail with actual expiry text and no reset presentation for credits. Derive icon availability text from the reported availability rather than the presence of rows, while preserving detailed positive-balance rows and the original error with the other provider's usage. Acceptance is the unchanged `claude-console-usage.test.ts` regression, already red at `run-c74y_3bw`, followed by 4/4 passing and an inspection of all eight structured snapshots and textures. No specification change, metadata fabrication, second balance calculation, provider-specific layout or recovery path is authorized.
+
+### Unit 3: T015
+
+Paths: tests/test_claude_console.py, specs/001-claude-console-credits/tasks.md
+
+Prerequisites: Unit 2. This applies audit-4 F01 to the retained FR-013 acceptance.
+
+- [x] T015 [US1] In `tests/test_claude_console.py::test_overdrawn_balance_has_no_grant_denominator`, preserve `rows == []` and replace the balance-only metadata assertion with exact equality to `organization_uuid` `00000000-0000-4000-8000-000000000001`, `organization_name` `Console Org`, `currency` `USD`, `balance` `-3.04` and `grants` `[]`. Change no production code, fixture or percentage behavior.
+
+Acceptance for Unit 3: `just test-file tests/test_claude_console.py test_overdrawn_balance_has_no_grant_denominator` passes the exact metadata and no-grant assertions through the captured overdrawn response. `just check-file tests/test_claude_console.py` passes. Existing metadata already supplies these observations; do not manufacture a red failure or add fallback data.

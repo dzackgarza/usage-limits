@@ -46,7 +46,13 @@ def test_overdrawn_balance_has_no_grant_denominator() -> None:
     raw = captured_raw(OVERDRAWN)
     rows = provider.to_rows(raw)
     assert rows == []
-    assert provider.metadata(raw, rows)["balance"] == -3.04
+    assert provider.metadata(raw, rows) == {
+        "organization_uuid": ORGANIZATION["uuid"],
+        "organization_name": "Console Org",
+        "currency": "USD",
+        "balance": -3.04,
+        "grants": [],
+    }
 
 
 def test_metadata_reports_selected_organization_and_balance() -> None:
