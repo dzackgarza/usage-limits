@@ -1,40 +1,42 @@
-"""Provider normalization test for Cursor.
-
-Exercises the fetch_raw -> to_rows pipeline against the live API.
-The Cursor provider reads an access token from SQLite state.vscdb,
-calls the usage-summary endpoint, and parses aggregate usage data.
+"""Cursor normalization with a verified Ultra capture and credential failures.
 
 Zero limits provide no measured share.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-from usage_limits.providers.cursor import CursorProvider
+from usage_limits.providers.cursor import CursorProvider, CursorUsageResponse
 from usage_limits.registry import list_providers
 
 
-@pytest.mark.live
-def test_cursor_live_api() -> None:
-    """Cursor fetch_raw + to_rows against live API must produce valid rows."""
-    provider = CursorProvider()
-    raw = provider.fetch_raw()
-    rows = provider.to_rows(raw)
+def test_captured_cursor_usage_has_exact_plan_and_on_demand_measurements() -> None:
+    """Verify normalization without inventing a local service response.
 
-    assert raw["membershipType"] is not None
+    Published live-Ultra capture: akitaonrails/ai-usagebar commit
+    39689bf553a02e5c01f06d0d0bdd2f41d6447198, src/cursor/types.rs SAMPLE.
+    Its shape is confirmed against the dashboard and recorded usage bars.
+    """
+    fixture = Path(__file__).parent / "fixtures/cursor-usage-summary.json"
+    raw = cast(CursorUsageResponse, json.loads(fixture.read_text()))
 
-    assert "plan" in raw["individualUsage"]
-    assert "onDemand" in raw["individualUsage"]
+    rows = CursorProvider().to_rows(raw)
 
-    plan = raw["individualUsage"]["plan"]
-    assert any(row.identifier == "Cursor (30d)" for row in rows) == (plan["limit"] > 0)
+    assert [(row.identifier, row.pct_used, row.reset_at) for row in rows] == [
+        ("Cursor (30d)", 100, datetime.fromisoformat(raw["billingCycleEnd"])),
+        ("Cursor (ultra - On Demand)", 5, None),
+    ]
 
 
 def test_disabled_plan_leaves_only_enabled_on_demand_usage() -> None:
+    """Test a unit input for zero-limit plan gating, not a captured response."""
     raw = {
         "membershipType": "free",
         "individualUsage": {
