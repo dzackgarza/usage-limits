@@ -96,3 +96,11 @@ Paths: specs/001-claude-console-credits/tasks.md
 - [x] T020 Apply audit-6 F02 as a red regression in the real AGS widgets. Mixed-provider evidence keeps its real Gemini quota but omits unsupported availability. A successful history-only snapshot with no quota rows and no availability entry must report `Availability unknown`, not infer availability from quota or successful collection. Preserve all positive, zero, overdrawn and original HTTP 403 observations. Inspect the actual unknown and mixed tooltips plus native icon state from the production widgets.
 
 Acceptance for Unit 8: the unchanged GTK fixture path fails the intended unknown-availability assertions before any production fix. From `/home/dzack/dotfiles`, `just test-file src/lib/__tests__/claude-console-usage.test.ts` retains the red result and the actual tooltips, sections, state and textures. Commit this proof before changing the consumer.
+
+### Unit 9: T021 — show unknown availability without fabricating access
+
+Paths: specs/001-claude-console-credits/tasks.md
+
+- [x] T021 In the consumer's shared availability reader, distinguish `status: ok`, measured quota and explicitly reported availability. With no availability entries, use the `unknown` label and the native unknown dot; do not infer availability from quota exhaustion or an empty row list. Preserve rate-limited/error handling, measured sublabel balances and resets, and the actual reported availability of Console. Show `Availability unknown` for the new cases, without denying monetary observations or inventing percentages, balances or reset dates.
+
+Acceptance for Unit 9: the same focused GTK regression passes all five cases. Open and inspect all ten final PNG textures and all ten structural records from the run's artifacts. The mixed provider keeps Gemini usage and the original HTTP 403 message, and the positive, zero and overdrawn states remain correct. `just check-file src/windows/control-center.tsx` and the two changed test files passes within the selected-file recipe. No production source other than `control-center.tsx` changes in dotfiles.
