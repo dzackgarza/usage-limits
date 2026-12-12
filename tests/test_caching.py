@@ -16,7 +16,6 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 import requests
@@ -40,7 +39,7 @@ class AccountScopedCacheProvider(ProviderAccount):
     def fetch_raw(self) -> dict[str, str]:
         return {"account": self.account_id}
 
-    def to_rows(self, raw: Any) -> list[UsageRow]:
+    def to_rows(self, raw: dict[str, str]) -> list[UsageRow]:
         return []
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
@@ -219,7 +218,7 @@ def test_fresh_cache_hit_within_ttl(tmp_path: Path) -> None:
     assert [(row["identifier"], row["pct_used"]) for row in snap["rows"]] == [
         ("Claude (weekly)", 100),
         ("Claude (Fable)", 77),
-        ("Claude (API Spend $250)", 100),
+        ("Claude (API Spend $250)", 99),
     ]
     assert snap["saved_resets"]["available_count"] == 0
 

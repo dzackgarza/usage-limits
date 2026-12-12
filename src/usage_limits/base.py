@@ -61,13 +61,12 @@ class UsageProvider[Raw](ABC):
     def provider_name(self) -> str:
         """Return the short display label used in availability views."""
 
-    @abstractmethod
     def should_anchor(self, rows: list[UsageRow]) -> bool:
         """Return True when the provider should anchor an idle usage window."""
+        return False
 
-    @abstractmethod
     def notify_always(self, rows: list[UsageRow]) -> None:
-        """Send any immediate notifications for freshly available capacity."""
+        """Send a source-supported observation when applicable."""
 
     def anchor_command(self) -> list[str] | None:
         """Return the subprocess command used to anchor idle windows."""
@@ -81,34 +80,9 @@ class UsageProvider[Raw](ABC):
         """Return saved reset counts when the provider reports them."""
         return None
 
-    def _available_now(self, rows: list[UsageRow]) -> bool:
-        """Usable only when no window is exhausted."""
-        if not rows:
-            raise ValueError(f"{self.provider_name()} reported no usage windows")
-        return not any(row.is_exhausted for row in rows)
-
-    def _available_when(self, rows: list[UsageRow]) -> datetime | None:
-        """Earliest time all exhausted windows will have reset."""
-        reset_times = [
-            row.reset_at
-            for row in rows
-            if row.is_exhausted and row.reset_at is not None
-        ]
-        return max(reset_times) if reset_times else None
-
-    def availability(
-        self, raw: Raw, rows: list[UsageRow]
-    ) -> list[ModelAvailability]:
-        """Return normalized provider availability entries."""
-        available_now = self._available_now(rows)
-        available_when = None if available_now else self._available_when(rows)
-        return [
-            ModelAvailability(
-                name=self.provider_name(),
-                available_now=available_now,
-                available_when=available_when,
-            )
-        ]
+    def availability(self, raw: Raw, rows: list[UsageRow]) -> list[ModelAvailability]:
+        """Quota windows alone do not establish access to the service."""
+        return []
 
     def render(self, rows: list[UsageRow], title: str | None = None) -> None:
         """Render the provider rows as a Rich table."""
@@ -381,24 +355,29 @@ def collect_account[Raw](
     reader: ProviderAccount[Raw], *, notify: bool, anchor: bool
 ) -> ProviderSnapshot:
     """Acquire evidence and publish one account through its approved reader."""
+    from usage_limits.registry import FIRST_PARTY_PROVIDER_CLASSES
+
+    if type(reader) not in FIRST_PARTY_PROVIDER_CLASSES:
+        raise ValueError(type(reader))
     raw, observed = reader._fetch_with_cache()
-    rows = reader.to_rows(raw)
-    if anchor and reader.should_anchor(rows):
+    snapshot = _snapshot(reader, raw, reader.to_rows(raw), observed)
+    if anchor and reader.should_anchor(snapshot.rows):
         command = reader.anchor_command()
         if command and reader._anchor_window(command):
             raw, observed = reader._fetch_with_cache(force=True)
-            rows = reader.to_rows(raw)
+            snapshot = _snapshot(reader, raw, reader.to_rows(raw), observed)
 
-    snapshot = _snapshot(reader, raw, rows, observed)
     if notify:
-        reader.notify_always(rows)
-        reader._handle_notifications(rows)
+        reader.notify_always(snapshot.rows)
+        reader._handle_notifications(snapshot.rows)
     return snapshot
 
 
 def _snapshot[Raw](
     reader: ProviderAccount[Raw], raw: Raw, rows: list[UsageRow], observed: datetime
 ) -> ProviderSnapshot:
+    if not rows and reader.slug not in {"deepseek", "opencode-zen", "chatgpt-pro", "claude-console"}:
+        raise ValueError(f"{reader.name} reported no usage windows")
     return ProviderSnapshot(
         provider=reader.slug,
         display_name=reader.name,

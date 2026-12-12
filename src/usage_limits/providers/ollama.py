@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import TypedDict
 
@@ -9,14 +10,14 @@ import requests
 from bs4 import BeautifulSoup
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, reported_percent
 
 
 class OllamaRaw(TypedDict):
     html: str
 
 
-class OllamaProvider(ProviderAccount):
+class OllamaProvider(ProviderAccount[OllamaRaw]):
     """Ollama Cloud usage checker (session and weekly windows via HTML scrape)."""
 
     slug = "ollama"
@@ -68,16 +69,19 @@ class OllamaProvider(ProviderAccount):
 
     def to_rows(self, raw: OllamaRaw) -> list[UsageRow]:
         soup = BeautifulSoup(raw["html"], "html.parser")
-        rows: list[UsageRow] = []
+        windows: dict[str, UsageRow] = {}
 
         for track in soup.find_all("div", attrs={"aria-label": True}):
             aria = str(track["aria-label"])
             if not aria.startswith(("Session usage ", "Weekly usage ")):
                 continue
 
-            parts = aria.split()
-            name = parts[0]
-            percentage = float(parts[2].rstrip("%"))
+            meter = re.fullmatch(r"(Session|Weekly) usage (\d+(?:\.\d+)?)% used", aria)
+            if meter is None:
+                raise ValueError(aria)
+            name, percentage = meter.groups()
+            if name in windows:
+                raise ValueError(aria)
 
             meter_div = track.parent
             assert meter_div is not None
@@ -90,31 +94,23 @@ class OllamaProvider(ProviderAccount):
                 reset_at = datetime.fromisoformat(data_time.replace("Z", "+00:00"))
 
             window = "5h" if name.lower() == "session" else "7d"
-            rows.append(
-                UsageRow(
-                    identifier=f"Ollama ({window})",
-                    pct_used=round(percentage),
-                    reset_at=reset_at,
-                )
+            windows[name] = UsageRow(
+                identifier=f"Ollama ({window})",
+                pct_used=reported_percent(float(percentage)),
+                reset_at=reset_at,
             )
 
-        return rows
+        if len(windows) != 2:
+            raise ValueError(f"Ollama usage meters found: {tuple(windows)}")
+        return [windows["Session"], windows["Weekly"]]
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
-        five_hour = next((r for r in rows if "5h" in r.identifier), None)
-        if not five_hour or five_hour.is_exhausted:
-            return False
-        return five_hour.reset_at is None or any(r.reset_at is None for r in rows)
+        session, weekly = rows
+        return session.pct_used == 0 and session.reset_at is None and not weekly.is_exhausted
 
     def notify_always(self, rows: list[UsageRow]) -> None:
-        for row in (r for r in rows if "5h" in r.identifier):
-            if row.pct_used < 50:
-                self.send_ntfy(
-                    "Ollama Window Open",
-                    "Ollama Cloud 5h window open!\n\nFresh session available for work.",
-                    tags="white_check_mark,rocket",
-                )
-                return
+        if self.should_anchor(rows):
+            self.send_ntfy("Ollama session usage", "Ollama reports 0% session usage.")
 
     def anchor_command(self) -> list[str]:
         return ["ollama", "run", "glm-4.6:cloud", "hi"]

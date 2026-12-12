@@ -14,12 +14,11 @@ from usage_limits.auth.claude import claude_oauth_flow
 from usage_limits.auth.store import CredentialStore, StoredCredential
 from usage_limits.config import settings
 from usage_limits.contracts import SavedResets
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, reported_percent
 
-# Claude Code's grant inventory requires its client surface on the OAuth usage call.
-# https://github.com/KarpelesLab/teamclaude/blob/master/docs/accounts.md#claude-banked-usage-limit-resets
+
 CLAUDE_USAGE_USER_AGENT = "claude-cli/2.1.318 (external, cli)"
-# Saved resets are redeemed from this page; URL taken from the Claude Code binary.
+
 CLAUDE_USAGE_URL = "https://claude.ai/settings/usage"
 
 
@@ -67,13 +66,13 @@ class ClaudeUsageResponse(TypedDict):
     cedar_ember: ClaudeResetInventory | None
 
 
-class ClaudeProvider(ProviderAccount):
+class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
     """Claude Code usage checker via OAuth-gated limits API."""
 
     slug = "claude"
     name = "Claude Code"
     state_dir = "claude_usage"
-    cache_ttl_seconds = 300  # default; override in config.ntfy.cache_ttl_seconds
+    cache_ttl_seconds = 300
 
     def __init__(self) -> None:
         super().__init__()
@@ -166,7 +165,7 @@ class ClaudeProvider(ProviderAccount):
             rows.append(
                 UsageRow(
                     identifier=label,
-                    pct_used=entry["percent"],
+                    pct_used=reported_percent(entry["percent"]),
                     reset_at=_parse_dt(entry["resets_at"]),
                     model=None
                     if scope is None or scope["model"] is None
@@ -184,7 +183,7 @@ class ClaudeProvider(ProviderAccount):
             rows.append(
                 UsageRow(
                     identifier=label,
-                    pct_used=round(spend_limit["utilization"]),
+                    pct_used=reported_percent(spend_limit["utilization"]),
                     reset_at=_parse_dt(spend_limit["resets_at"]),
                 )
             )
@@ -194,13 +193,13 @@ class ClaudeProvider(ProviderAccount):
     def should_anchor(self, rows: list[UsageRow]) -> bool:
         if any(r.is_exhausted for r in rows):
             return False
-        return any(r.reset_at is None for r in rows)
+        return any(r.pct_used == 0 and r.reset_at is None for r in rows)
 
     def notify_always(self, rows: list[UsageRow]) -> None:
         if self.should_anchor(rows):
             self.send_ntfy(
-                "Claude Window Open",
-                "Claude Code 5h window open!\n\nFresh session available for work.",
+                "Claude quota",
+                "A Claude window reports 0% usage.",
                 tags="white_check_mark,rocket",
             )
 

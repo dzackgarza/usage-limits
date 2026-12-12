@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, measured_percent
 
 BYTE_CRYPTO_HEADER_LEN = 6
 BYTE_CRYPTO_SHA512_LEN = 64
@@ -224,8 +224,12 @@ class TraeQuota(TypedDict):
     bonus_usage_limit: float
 
 
+class TraeSubscription(TypedDict):
+    quota: TraeQuota
+
+
 class TraeProductExtra(TypedDict):
-    subscription_extra: dict[str, object] | None
+    subscription_extra: TraeSubscription | None
 
 
 class TraeEntitlementBaseInfo(TypedDict):
@@ -277,7 +281,7 @@ class TraeAuth(TypedDict):
     loginHost: NotRequired[str]
 
 
-class TraeProvider(ProviderAccount):
+class TraeProvider(ProviderAccount[TraeUsageResponse]):
     """Trae usage checker (per-plan quota tracking)."""
 
     slug = "trae"
@@ -371,16 +375,16 @@ class TraeProvider(ProviderAccount):
         product_extra = base_info["product_extra"]
         subscription_extra = product_extra["subscription_extra"]
         if subscription_extra is not None:
-            quota = cast(TraeQuota, subscription_extra["quota"])
+            quota = subscription_extra["quota"]
 
             basic_limit = quota["basic_usage_limit"]
             basic_used = usage["basic_usage_amount"]
 
-            if basic_limit > 0:
-                pct_used = round((basic_used / basic_limit) * 100)
+            if basic_limit != 0:
+                pct_used = measured_percent(basic_used, basic_limit)
                 rows.append(
                     UsageRow(
-                        identifier="Trae (30d)",
+                        identifier="Trae Basic (30d)",
                         pct_used=pct_used,
                         reset_at=reset_at,
                     )
@@ -389,30 +393,14 @@ class TraeProvider(ProviderAccount):
             bonus_limit = quota["bonus_usage_limit"]
             bonus_used = usage["bonus_usage_amount"]
 
-            if bonus_limit > 0:
-                pct_used = round((bonus_used / bonus_limit) * 100)
+            if bonus_limit != 0:
+                pct_used = measured_percent(bonus_used, bonus_limit)
                 rows.append(
                     UsageRow(
-                        identifier="Trae (30d)",
+                        identifier="Trae Bonus (30d)",
                         pct_used=pct_used,
                         reset_at=reset_at,
                     )
                 )
 
         return rows
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        if any(r.is_exhausted for r in rows):
-            return False
-        return any(r.reset_at is None for r in rows)
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        if self.should_anchor(rows):
-            self.send_ntfy(
-                "Trae Window Open",
-                "Trae credits available!\n\nFresh session available for work.",
-                tags="white_check_mark,rocket",
-            )
-
-    def anchor_command(self) -> list[str] | None:
-        return None

@@ -30,8 +30,7 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
     Regression: the provider previously posted an empty
     ``retrieveUserQuotaSummary`` request, which reported every model as
     available while agy's project-scoped quota summary reported the exhausted
-    Claude/GPT pool. The disabled 5h window inherits the binding weekly
-    limit rather than its own raw remainingFraction.
+    Claude/GPT pool. Only enabled windows provide applicable measurements.
     """
     provider = AntigravityAccount(account_id="test@example.com")
     raw = json.loads(
@@ -44,7 +43,6 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
         "Gemini Models (Weekly)",
         "Gemini Models (5h)",
         "Claude and GPT models (Weekly)",
-        "Claude and GPT models (5h)",
     }
 
     assert by_id["Gemini Models (Weekly)"].pct_used == 0
@@ -55,9 +53,7 @@ def test_antigravity_pooled_surfaces_exhausted_weekly_pool() -> None:
     assert claude_weekly.is_exhausted is True
     assert claude_weekly.reset_at == datetime(2026, 6, 28, 23, 55, 58, tzinfo=UTC)
 
-    claude_5h = by_id["Claude and GPT models (5h)"]
-    assert claude_5h.pct_used == 100
-    assert claude_5h.reset_at == datetime(2026, 6, 28, 23, 55, 58, tzinfo=UTC)
+    assert claude_weekly.model == "Claude and GPT models"
 
 
 def test_antigravity_permodel_shape() -> None:
@@ -92,20 +88,13 @@ def test_antigravity_load_code_assist_returns_project() -> None:
         assert raw["cloudaicompanionProject"] != ""
 
 
-def test_antigravity_availability_reflects_exhausted_pool() -> None:
-    """availability() marks the exhausted Claude/GPT family unavailable, Gemini available."""
+def test_antigravity_pool_limits_do_not_establish_service_access() -> None:
     provider = AntigravityAccount(account_id="test@example.com")
     raw = json.loads(
         (FIXTURE_DIR / "antigravity-quota-summary-pooled.json").read_text()
     )
     rows = provider.to_rows(raw)
-    avail = {a.name: a for a in provider.availability(raw, rows)}
-
-    assert avail["Antigravity: Gemini"].available_now is True
-    assert avail["Antigravity: Claude/GPT"].available_now is False
-    assert avail["Antigravity: Claude/GPT"].available_when == datetime(
-        2026, 6, 28, 23, 55, 58, tzinfo=UTC
-    )
+    assert provider.availability(raw, rows) == []
 
 
 @pytest.mark.live

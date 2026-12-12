@@ -228,7 +228,11 @@ granted and topped-up amounts. DeepSeek reports whether the balance is sufficien
 
 ### Ollama Cloud
 
-Scrapes the Ollama subscription page using a Chromium session cookie extracted via `browser_cookie3`.
+Reads session and weekly usage meters from the Ollama settings page with
+the Chromium session cookie. Both percentages must be present. A page with
+only credit controls yields an error. A reported zero stays zero. With
+`--anchor`, an idle session requires zero session usage, no session reset
+and weekly usage below the limit.
 
 - **Setup**: Visit [ollama.com](https://ollama.com) in Chromium and log in.
   The session cookie must be present — the tool does not open a browser for you.

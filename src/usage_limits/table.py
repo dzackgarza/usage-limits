@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from math import isfinite
 
-from pydantic import BaseModel, ConfigDict, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress_bar import ProgressBar
@@ -15,6 +16,23 @@ __all__ = [
     "UsageRow",
     "UsageTable",
 ]
+
+
+def measured_percent(used: float, limit: float) -> int:
+    """Preserve measured zero and exhaustion at whole-percent precision."""
+    if not isfinite(limit) or not isfinite(used) or limit <= 0 or used < 0:
+        raise ValueError((used, limit))
+    if used == 0:
+        return 0
+    if used >= limit:
+        return 100
+    return max(1, min(99, round(100 * used / limit)))
+
+
+def reported_percent(value: float) -> int:
+    if value > 100:
+        raise ValueError(value)
+    return measured_percent(value, 100)
 
 
 class ModelAvailability(BaseModel):
@@ -38,8 +56,7 @@ class UsageRow(BaseModel):
     identifier: str
     """Human label, e.g. 'Claude (5h)', 'Amp', 'Antigravity: Gemini 2.5 Pro'."""
 
-    pct_used: int
-    """Percentage consumed, clamped to [0, 100]."""
+    pct_used: int = Field(ge=0, le=100, strict=True)
 
     reset_at: datetime | None = None
     """UTC reset timestamp; None = not applicable or already at full capacity."""
@@ -50,17 +67,11 @@ class UsageRow(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    @field_validator("pct_used", mode="before")
-    @classmethod
-    def _clamp_pct_used(cls, v: float) -> int:
-        return max(0, min(round(v), 100))
-
     def _is_exhausted(self) -> bool:
         """True when usage is at or above 100%."""
         return self.pct_used >= 100.0
 
-    # computed_field(property(...)) rather than stacked decorators: mypy rejects
-    # any decorator on top of @property, and QC bans type-ignore comments.
+
     is_exhausted = computed_field(property(_is_exhausted))
 
     def _time_until_reset(self) -> str:
@@ -84,9 +95,9 @@ class UsageRow(BaseModel):
 class UsageTable:
     """Renders a uniform 4-column usage table for any provider."""
 
-    PCT_WIDTH = 5  # " 99%" + leading space
-    TIME_WIDTH = 12  # "in 30d 12h"
-    PADDING = 8  # padding=(0,1) x 4 columns x 2 sides
+    PCT_WIDTH = 5
+    TIME_WIDTH = 12
+    PADDING = 8
 
     def __init__(self, console: Console | None = None) -> None:
         self.console = console or Console()
@@ -107,7 +118,7 @@ class UsageTable:
         self.console.print()
 
         max_id_len = max(len(r.identifier) for r in rows)
-        # Let bar shrink to 0 rather than overflowing the terminal.
+
         bar_width = max(
             0,
             self.console.width

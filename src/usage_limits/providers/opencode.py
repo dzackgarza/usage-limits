@@ -14,7 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import ModelAvailability, UsageRow
+from usage_limits.table import ModelAvailability, UsageRow, reported_percent
 
 
 class OpenCodeRaw(TypedDict):
@@ -32,7 +32,7 @@ WINDOW_MAP: dict[str, str] = {
 }
 
 
-class OpenCodeGoProvider(ProviderAccount):
+class OpenCodeGoProvider(ProviderAccount[OpenCodeRaw]):
     """OpenCode Go usage checker via console cookie scraping."""
 
     slug = "opencode-go"
@@ -116,7 +116,7 @@ class OpenCodeGoProvider(ProviderAccount):
             value_elem = item.find(None, attrs={"data-slot": "usage-value"})
             reset_elem = item.find(None, attrs={"data-slot": "reset-time"})
 
-            if not label_elem or not value_elem:
+            if not label_elem:
                 continue
 
             label = label_elem.get_text(strip=True)
@@ -124,8 +124,9 @@ class OpenCodeGoProvider(ProviderAccount):
             if not short_label:
                 continue
 
+            assert value_elem is not None
             value_text = value_elem.get_text(strip=True)
-            match = re.search(r"(\d+(?:\.\d+)?)\s*%", value_text)
+            match = re.search(r"(?<![-.\d])(\d+(?:\.\d+)?)\s*%", value_text)
             assert match is not None, f"Could not parse usage value: {value_text!r}"
             pct = float(match.group(1))
 
@@ -136,7 +137,7 @@ class OpenCodeGoProvider(ProviderAccount):
             rows.append(
                 UsageRow(
                     identifier=f"OpenCode Go ({short_label})",
-                    pct_used=round(pct),
+                    pct_used=reported_percent(pct),
                     reset_at=reset_at,
                 )
             )

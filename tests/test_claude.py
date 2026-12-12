@@ -41,8 +41,8 @@ def test_claude_to_rows_with_captured_fixture() -> None:
 
     spend = rows[2]
     assert spend.identifier == "Claude (API Spend $250)"
-    assert spend.pct_used == 100
-    assert spend.is_exhausted is True
+    assert spend.pct_used == 99
+    assert spend.is_exhausted is False
     assert spend.reset_at == datetime(2026, 11, 5, 7, 59, 0, tzinfo=UTC)
 
 

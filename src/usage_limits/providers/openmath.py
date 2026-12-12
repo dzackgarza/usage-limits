@@ -10,7 +10,7 @@ from typing import TypedDict, cast
 import requests
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, measured_percent
 
 
 class OpenMathWindow(TypedDict):
@@ -39,7 +39,7 @@ WINDOW_MAP: dict[str, str] = {
 }
 
 
-class OpenMathProvider(ProviderAccount):
+class OpenMathProvider(ProviderAccount[OpenMathUsageResponse]):
     """OpenMath usage checker via org_model_usage API."""
 
     slug = "openmath"
@@ -103,10 +103,9 @@ class OpenMathProvider(ProviderAccount):
             target_window = WINDOW_MAP[api_window]
             limit = win["limit_usd"]
             spent = win["spent_usd"]
-            if limit <= 0:
-                pct_used = 100
-            else:
-                pct_used = round((spent / limit) * 100.0)
+            if limit == 0:
+                continue
+            pct_used = measured_percent(spent, limit)
 
             reset_text = win["resets_at"]
             reset_at = (

@@ -13,7 +13,7 @@ import requests
 from usage_limits.auth.session import configure_session_bus
 from usage_limits.base import ProviderAccount
 from usage_limits.config import resolve_path, settings
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, measured_percent
 
 
 class FreebuffCredentials(TypedDict):
@@ -95,7 +95,7 @@ class FreebuffRawPayload(TypedDict):
     usage: FreebuffUsageRaw
 
 
-class FreebuffProvider(ProviderAccount):
+class FreebuffProvider(ProviderAccount[FreebuffRawPayload]):
     """Freebuff usage checker."""
 
     slug = "freebuff"
@@ -175,27 +175,34 @@ class FreebuffProvider(ProviderAccount):
     def to_rows(self, raw: FreebuffRawPayload) -> list[UsageRow]:
         rows: list[UsageRow] = []
         session = raw["session"]
-        status = session.get("status", "none")
+        status = session["status"]
 
         if status == "active":
             remaining = session["remainingMs"]
             expires_at = session["expiresAt"]
             assert remaining is not None
             assert expires_at is not None
-            pct_used = 100 - round((remaining / 3600000) * 100)
+            start = _parse_dt(session["admittedAt"])
+            end = _parse_dt(expires_at)
+            assert start is not None and end is not None
+            duration = (end - start).total_seconds() * 1000
+            assert 0 <= remaining <= duration
+            pct_used = measured_percent(duration - remaining, duration)
             rows.append(
                 UsageRow(
                     identifier="Freebuff (Session Lease)",
                     pct_used=pct_used,
-                    reset_at=_parse_dt(expires_at),
+                    reset_at=end,
                 )
             )
 
         daily = session["freebucks"]["daily"]
+        if daily["limit"] == 0:
+            return rows
         rows.append(
             UsageRow(
                 identifier="Freebuff (Daily Freebucks)",
-                pct_used=round((daily["spent"] / daily["limit"]) * 100),
+                pct_used=measured_percent(daily["spent"], daily["limit"]),
                 reset_at=_parse_dt(daily["resetAt"]),
             )
         )

@@ -10,10 +10,11 @@ from datetime import datetime
 from typing import TypedDict, cast
 
 import requests
+from pydantic import JsonValue
 
 from usage_limits.base import ProviderAccount
 from usage_limits.config import resolve_path
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, measured_percent
 
 
 class CursorPlanUsage(TypedDict):
@@ -54,10 +55,10 @@ class CursorUsageResponse(TypedDict):
     autoModelSelectedDisplayMessage: str
     namedModelSelectedDisplayMessage: str
     individualUsage: CursorIndividualUsage
-    teamUsage: dict[str, object]
+    teamUsage: dict[str, JsonValue]
 
 
-class CursorProvider(ProviderAccount):
+class CursorProvider(ProviderAccount[CursorUsageResponse]):
     """Cursor usage checker (aggregate plan usage)."""
 
     slug = "cursor"
@@ -117,62 +118,24 @@ class CursorProvider(ProviderAccount):
 
         plan = usage["plan"]
 
-        if "used" not in plan or "limit" not in plan:
-            raise KeyError(
-                "Unexpected Cursor API response: 'used' or 'limit' missing in plan data."
-            )
-
-        plan_limit = plan["limit"]
-        plan_used = plan["used"]
-
-        match plan_limit:
-            case 0:
-                pct_used = 100.0
-            case n if isinstance(n, int) and n > 0:
-                pct_used = (plan_used / n) * 100
-            case _:
-                raise ValueError(f"Unexpected Cursor quota limit: {plan_limit!r}")
-
-        billing_end = raw["billingCycleEnd"]
-        reset_at = None
-        if billing_end:
-            reset_at = datetime.fromisoformat(billing_end.replace("Z", "+00:00"))
-
-        rows.append(
-            UsageRow(
-                identifier="Cursor (30d)",
-                pct_used=round(pct_used),
-                reset_at=reset_at,
-            )
-        )
-
-        on_demand = usage["onDemand"]
-        on_demand_limit = on_demand["limit"]
-        on_demand_used = on_demand["used"]
-        if isinstance(on_demand_limit, int) and on_demand_limit > 0:
-            pct_used = round((on_demand_used / on_demand_limit) * 100)
+        if plan["limit"] != 0:
+            billing_end = raw["billingCycleEnd"]
             rows.append(
                 UsageRow(
-                    identifier=f"Cursor ({membership} - On Demand)",
-                    pct_used=pct_used,
-                    reset_at=None,
+                    identifier="Cursor (30d)",
+                    pct_used=measured_percent(plan["used"], plan["limit"]),
+                    reset_at=datetime.fromisoformat(billing_end) if billing_end else None,
                 )
             )
+        on_demand = usage.get("onDemand")
+        if on_demand is not None and on_demand["enabled"]:
+            limit = on_demand["limit"]
+            if limit is not None and limit != 0:
+                rows.append(
+                    UsageRow(
+                        identifier=f"Cursor ({membership} - On Demand)",
+                        pct_used=measured_percent(on_demand["used"], limit),
+                    )
+                )
 
         return rows
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        if any(r.is_exhausted for r in rows):
-            return False
-        return any(r.reset_at is None for r in rows)
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        if self.should_anchor(rows):
-            self.send_ntfy(
-                "Cursor Window Open",
-                "Cursor credits available!\n\nFresh session available for work.",
-                tags="white_check_mark,rocket",
-            )
-
-    def anchor_command(self) -> list[str] | None:
-        return None

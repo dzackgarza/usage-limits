@@ -9,7 +9,7 @@ from typing import TypedDict, cast
 import requests
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import ModelAvailability, UsageRow
+from usage_limits.table import ModelAvailability, UsageRow, measured_percent
 
 
 class FreeModelDailyRequests(TypedDict):
@@ -30,7 +30,7 @@ class OpenRouterRaw(FreeModelDailyRequests):
     reset_at: str
 
 
-class OpenRouterProvider(ProviderAccount):
+class OpenRouterProvider(ProviderAccount[OpenRouterRaw]):
     """Track the provider's UTC-day counter, not locally observed requests."""
 
     slug = "openrouter"
@@ -81,16 +81,10 @@ class OpenRouterProvider(ProviderAccount):
     def to_rows(self, raw: OpenRouterRaw) -> list[UsageRow]:
         used, limit, remaining = raw["used"], raw["limit"], raw["remaining"]
         assert limit > 0 and used >= 0
-        if used == 0:
-            pct_used = 0
-        elif used >= limit:
-            pct_used = 100
-        else:
-            pct_used = max(1, min(99, round(100 * used / limit)))
         return [
             UsageRow(
                 identifier=f"OpenRouter free-model daily policy ({used}/{limit}; {remaining} left)",
-                pct_used=pct_used,
+                pct_used=measured_percent(used, limit),
                 reset_at=datetime.fromisoformat(raw["reset_at"]),
             )
         ]

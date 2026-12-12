@@ -62,7 +62,15 @@ class DeepseekProvider(ProviderAccount[DeepseekBalance]):
         balances = TypeAdapter(list[BalanceInfo]).validate_python(raw["balance_infos"], strict=True)
         return {
             "available": raw["is_available"],
-            "balance_infos": [dict(info) for info in balances],
+            "balance_infos": [
+                {
+                    "currency": info["currency"],
+                    "total_balance": info["total_balance"],
+                    "granted_balance": info["granted_balance"],
+                    "topped_up_balance": info["topped_up_balance"],
+                }
+                for info in balances
+            ],
         }
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:

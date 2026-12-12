@@ -41,6 +41,17 @@ def test_openmath_live_fetch_normalizes_usage() -> None:
             )
 
 
+def test_zero_limit_preserves_weekly_measurement() -> None:
+    raw = json.loads(FIXTURE.read_text())
+    raw["windows"][0]["limit_usd"] = 0
+    (weekly,) = OpenMathProvider().to_rows(raw)
+    assert weekly.identifier == "OpenMath (7d)"
+    assert weekly.pct_used == 92
+    raw["windows"][0]["limit_usd"] = -1
+    with pytest.raises(ValueError):
+        OpenMathProvider().to_rows(raw)
+
+
 def test_openmath_missing_spend_fails_instead_of_reporting_zero() -> None:
     raw = json.loads(FIXTURE.read_text())
     del raw["windows"][0]["spent_usd"]

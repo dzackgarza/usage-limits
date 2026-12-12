@@ -22,9 +22,7 @@ Response shapes (both are ``groups[].buckets[]``):
   * Per-model plans: a single "All Models" group with one bucket per model
     (no ``window`` field; the bucket ``displayName`` is the model label).
 
-A bucket marked ``disabled`` is not the active limiter for its group (another
-window already blocks it); we render it with the binding bucket's limit and
-reset so the row reflects when the family actually frees up.
+Only enabled buckets report applicable measurements.
 
 The OAuth client ID and secret are hardcoded. These are public; the actual
 secret is each account's refresh token.
@@ -41,7 +39,7 @@ from typing import TypedDict, cast
 import requests
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import ModelAvailability, UsageRow
+from usage_limits.table import UsageRow, reported_percent
 
 WINDOW_LABELS: dict[str, str] = {"weekly": "Weekly", "5h": "5h"}
 ARCHITECTURE_LABELS = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -85,7 +83,7 @@ class RetrieveUserQuotaSummaryRequest(TypedDict):
     project: str
 
 
-class AntigravityAccount(ProviderAccount):
+class AntigravityAccount(ProviderAccount[AntigravityRaw]):
     """Antigravity usage checker for a single account.
 
     One instance per credential email. Use ``resolve_accounts()`` to
@@ -224,19 +222,12 @@ class AntigravityAccount(ProviderAccount):
         for group in raw["groups"]:
             buckets = group["buckets"]
             group_name = group["displayName"]
-            active = [b for b in buckets if not b.get("disabled")]
-            binding = (
-                min(active, key=lambda b: b["remainingFraction"]) if active else None
-            )
             for bucket in buckets:
-                source = (
-                    binding
-                    if (bucket.get("disabled") and binding is not None)
-                    else bucket
-                )
-                remaining = source["remainingFraction"]
+                if bucket.get("disabled"):
+                    continue
+                remaining = bucket["remainingFraction"]
                 pct_used = (1.0 - remaining) * 100.0
-                reset_at = self._parse_reset(source.get("resetTime"))
+                reset_at = self._parse_reset(bucket.get("resetTime"))
 
                 window = bucket.get("window")
                 if window:
@@ -247,7 +238,8 @@ class AntigravityAccount(ProviderAccount):
                 rows.append(
                     UsageRow(
                         identifier=identifier,
-                        pct_used=round(pct_used),
+                        pct_used=reported_percent(pct_used),
+                        model=group_name if window else identifier,
                         reset_at=reset_at,
                     )
                 )
@@ -255,41 +247,6 @@ class AntigravityAccount(ProviderAccount):
         rows.sort(key=lambda r: self._model_sort_key(r.identifier))
         return rows
 
-    def availability(
-        self, raw: AntigravityRaw, rows: list[UsageRow]
-    ) -> list[ModelAvailability]:
-        families: list[tuple[str, tuple[str, ...]]] = [
-            ("Gemini", ("gemini",)),
-            ("Claude/GPT", ("claude", "gpt")),
-        ]
-
-        availability_rows: list[ModelAvailability] = []
-        for family_name, keywords in families:
-            matches = [
-                row
-                for row in rows
-                if any(keyword in row.identifier.lower() for keyword in keywords)
-            ]
-            if not matches:
-                continue
-            exhausted = [row for row in matches if row.pct_used >= 99]
-            available_now = not exhausted
-            available_when = (
-                None
-                if available_now
-                else min(
-                    (row.reset_at for row in exhausted if row.reset_at is not None),
-                    default=None,
-                )
-            )
-            availability_rows.append(
-                ModelAvailability(
-                    name=f"{self.name}: {family_name}",
-                    available_now=available_now,
-                    available_when=available_when,
-                )
-            )
-        return availability_rows
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
         return False
@@ -297,8 +254,8 @@ class AntigravityAccount(ProviderAccount):
     def notify_always(self, rows: list[UsageRow]) -> None:
         if rows and all(row.pct_used < 1.0 for row in rows):
             self.send_ntfy(
-                "Antigravity Quota Fresh",
-                "All Antigravity models are below 1% used.",
+                f"{self.name} quota",
+                "All reported windows show 0% usage.",
                 tags="white_check_mark,rocket",
             )
 

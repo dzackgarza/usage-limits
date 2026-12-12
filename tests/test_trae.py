@@ -15,6 +15,27 @@ import pytest
 from usage_limits.providers.trae import TraeProvider
 
 
+def test_distinct_basic_and_bonus_meters() -> None:
+    pack = {
+        "entitlement_base_info": {
+            "product_type": 1,
+            "end_time": 1780271999,
+            "product_extra": {
+                "subscription_extra": {
+                    "quota": {"basic_usage_limit": 40, "bonus_usage_limit": 10}
+                }
+            },
+        },
+        "usage": {"basic_usage_amount": 30, "bonus_usage_amount": 1},
+    }
+    basic, bonus = TraeProvider().to_rows({"user_entitlement_pack_list": [pack]})
+    assert basic.identifier == "Trae Basic (30d)"
+    assert basic.pct_used == 75
+    assert bonus.identifier == "Trae Bonus (30d)"
+    assert bonus.pct_used == 10
+    assert basic.reset_at.timestamp() == bonus.reset_at.timestamp() == 1780272000
+
+
 @pytest.mark.live
 def test_trae_live_api() -> None:
     """Trae fetch_raw + to_rows against live API must produce valid rows."""

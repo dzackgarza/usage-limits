@@ -9,7 +9,7 @@ import requests
 from pydantic import JsonValue
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import ModelAvailability, UsageRow
+from usage_limits.table import ModelAvailability, UsageRow, measured_percent
 
 CONSOLE_COOKIE_DOMAIN = "platform.claude.com"
 CONSOLE_ORGANIZATIONS_URL = "https://platform.claude.com/api/organizations"
@@ -68,8 +68,8 @@ def _grants(credits: ConsoleCredits) -> list[ConsoleGrant]:
     return credits["promo_tranches"] + credits["tranches"]
 
 
-def _pct_used(granted: int, remaining: int) -> float:
-    return (granted - remaining) / granted * 100
+def _pct_used(granted: int, remaining: int) -> int:
+    return measured_percent(granted - remaining, granted)
 
 
 class ClaudeConsoleProvider(ProviderAccount[ClaudeConsoleRaw]):

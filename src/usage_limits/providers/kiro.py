@@ -12,7 +12,7 @@ import requests
 
 from usage_limits.base import ProviderAccount
 from usage_limits.config import resolve_path
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, measured_percent
 
 
 class KiroCredentials(TypedDict):
@@ -75,7 +75,7 @@ class SubscriptionInfo(TypedDict):
     type: str
 
 
-class KiroProvider(ProviderAccount):
+class KiroProvider(ProviderAccount[KiroUsageResponse]):
     """Kiro usage checker (credits and bonus/free trial)."""
 
     slug = "kiro"
@@ -222,24 +222,22 @@ class KiroProvider(ProviderAccount):
 
             total = breakdown["usageLimit"]
             used = breakdown["currentUsage"]
-            pct_used = round((used / total * 100) if total > 0 else 0.0)
-            reset_at = datetime.fromtimestamp(breakdown["nextDateReset"], tz=UTC)
-
-            rows.append(
-                UsageRow(
-                    identifier=f"Kiro ({breakdown['displayName']})",
-                    pct_used=pct_used,
-                    reset_at=reset_at,
+            if total != 0:
+                rows.append(
+                    UsageRow(
+                        identifier=f"Kiro ({breakdown['displayName']})",
+                        pct_used=measured_percent(used, total),
+                        reset_at=datetime.fromtimestamp(breakdown["nextDateReset"], tz=UTC),
+                    )
                 )
-            )
 
             free_trial = breakdown["freeTrialInfo"]
             if free_trial and free_trial["freeTrialStatus"] != "EXPIRED":
                 bonus_total = free_trial["usageLimit"]
                 bonus_used = free_trial["currentUsage"]
-                bonus_pct = round(
-                    (bonus_used / bonus_total * 100) if bonus_total > 0 else 0.0
-                )
+                if bonus_total == 0:
+                    continue
+                bonus_pct = measured_percent(bonus_used, bonus_total)
                 bonus_reset = datetime.fromtimestamp(
                     free_trial["freeTrialExpiry"], tz=UTC
                 )
@@ -253,19 +251,3 @@ class KiroProvider(ProviderAccount):
                 )
 
         return rows
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        if any(r.is_exhausted for r in rows):
-            return False
-        return any(r.reset_at is None for r in rows)
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        if self.should_anchor(rows):
-            self.send_ntfy(
-                "Kiro Window Open",
-                "Kiro credits available!\n\nFresh session available for work.",
-                tags="white_check_mark,rocket",
-            )
-
-    def anchor_command(self) -> list[str] | None:
-        return None

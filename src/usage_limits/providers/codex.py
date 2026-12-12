@@ -22,9 +22,9 @@ import requests
 
 from usage_limits.base import ProviderAccount
 from usage_limits.contracts import SavedResets
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, reported_percent
 
-# Saved reset credits are redeemed from this page; URL taken from the Codex CLI binary.
+
 CODEX_USAGE_URL = "https://chatgpt.com/settings/usage"
 
 
@@ -66,7 +66,7 @@ class WhamUsageResponse(TypedDict):
     rate_limit_reset_credits: NotRequired[WhamResetCredits]
 
 
-class CodexProvider(ProviderAccount):
+class CodexProvider(ProviderAccount[WhamUsageResponse]):
     """Codex CLI usage checker (5-hour and 7-day WHAM windows).
 
     One instance per credential email. Use ``resolve_accounts()`` to
@@ -243,7 +243,7 @@ class CodexProvider(ProviderAccount):
         rows: list[UsageRow] = [
             UsageRow(
                 identifier=f"Codex ({_window_label(primary, '5h')})",
-                pct_used=round(primary["used_percent"]),
+                pct_used=reported_percent(primary["used_percent"]),
                 reset_at=_ts_to_dt(primary["reset_at"]),
             ),
         ]
@@ -251,7 +251,7 @@ class CodexProvider(ProviderAccount):
             rows.append(
                 UsageRow(
                     identifier=f"Codex ({_window_label(secondary, '7d')})",
-                    pct_used=round(secondary["used_percent"]),
+                    pct_used=reported_percent(secondary["used_percent"]),
                     reset_at=_ts_to_dt(secondary["reset_at"]),
                 )
             )
@@ -272,7 +272,8 @@ class CodexProvider(ProviderAccount):
                 rows.append(
                     UsageRow(
                         identifier=f"{limit_label} ({_window_label(additional_primary, '5d')})",
-                        pct_used=round(additional_primary["used_percent"]),
+                        pct_used=reported_percent(additional_primary["used_percent"]),
+                        model=limit_label,
                         reset_at=_ts_to_dt(additional_primary["reset_at"]),
                     )
                 )
@@ -282,7 +283,8 @@ class CodexProvider(ProviderAccount):
                             identifier=(
                                 f"{limit_label} ({_window_label(additional_secondary, '7d')})"
                             ),
-                            pct_used=round(additional_secondary["used_percent"]),
+                            pct_used=reported_percent(additional_secondary["used_percent"]),
+                            model=limit_label,
                             reset_at=_ts_to_dt(additional_secondary["reset_at"]),
                         )
                     )
@@ -305,8 +307,8 @@ class CodexProvider(ProviderAccount):
     def notify_always(self, rows: list[UsageRow]) -> None:
         if self.should_anchor(rows):
             self.send_ntfy(
-                "Codex Window Open",
-                "Codex 5h window open!\n\nFresh session available for work.",
+                "Codex quota",
+                "A Codex 5h window reports 0% usage.",
                 tags="white_check_mark,rocket",
             )
 

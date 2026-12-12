@@ -40,6 +40,16 @@ def test_freebuff_to_rows_active() -> None:
     assert quota.reset_at == datetime(2026, 7, 8, 7, 0, 0, tzinfo=UTC)
 
 
+def test_lease_uses_observed_duration() -> None:
+    session = json.loads((FIXTURE_DIR / "session_active.json").read_text())
+    session["admittedAt"] = "2026-07-07T08:11:23.977Z"
+    session["remainingMs"] = 1800000
+    usage = json.loads((FIXTURE_DIR / "usage.json").read_text())
+    lease, daily = FreebuffProvider().to_rows({"session": session, "usage": usage})
+    assert lease.pct_used == 75
+    assert daily.pct_used == 60
+
+
 def test_freebuff_to_rows_compact_session_with_model_limits() -> None:
     provider = FreebuffProvider()
     session_raw = json.loads((FIXTURE_DIR / "session_active.json").read_text())

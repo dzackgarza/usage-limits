@@ -9,7 +9,7 @@ from typing import TypedDict, cast
 import requests
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import UsageRow, reported_percent
 
 
 class CopilotQuotaSnapshot(TypedDict):
@@ -44,7 +44,7 @@ class CopilotUserResponse(TypedDict):
     endpoints: CopilotEndpoints
 
 
-class CopilotProvider(ProviderAccount):
+class CopilotProvider(ProviderAccount[CopilotUserResponse]):
     """GitHub Copilot usage checker (premium interactions, chat, completions)."""
 
     slug = "copilot"
@@ -85,7 +85,7 @@ class CopilotProvider(ProviderAccount):
         snapshots = raw["quota_snapshots"]
         premium = snapshots["premium_interactions"]
 
-        pct_used = round(100.0 - premium["percent_remaining"])
+        pct_used = reported_percent(100.0 - premium["percent_remaining"])
         quota_reset_dt = datetime.fromisoformat(
             raw["quota_reset_date_utc"].replace("Z", "+00:00")
         ).astimezone(UTC)
@@ -97,19 +97,3 @@ class CopilotProvider(ProviderAccount):
                 reset_at=quota_reset_dt,
             )
         ]
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        if any(r.is_exhausted for r in rows):
-            return False
-        return any(r.reset_at is None for r in rows)
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        if self.should_anchor(rows):
-            self.send_ntfy(
-                "Copilot Window Open",
-                "Copilot credits available!\n\nFresh session available for work.",
-                tags="white_check_mark,rocket",
-            )
-
-    def anchor_command(self) -> list[str] | None:
-        return None

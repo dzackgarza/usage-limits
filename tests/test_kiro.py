@@ -22,6 +22,18 @@ from usage_limits.providers.kiro import (
 )
 
 
+def test_active_trial_keeps_its_own_denominator() -> None:
+    fixture = Path(__file__).parent / "fixtures/kiro-usage.json"
+    raw = json.loads(fixture.read_text())
+    (credit,) = raw["usageBreakdownList"]
+    credit["usageLimit"] = 0
+    credit["freeTrialInfo"]["freeTrialStatus"] = "ACTIVE"
+    (row,) = KiroProvider().to_rows(raw)
+    assert row.identifier == "Kiro Bonus (Credit)"
+    assert row.pct_used == 100
+    assert row.reset_at == datetime.fromtimestamp(1777113649.935, tz=UTC)
+
+
 @pytest.mark.live
 def test_kiro_live_api() -> None:
     """Kiro fetch_raw + to_rows against live API must produce valid rows."""
