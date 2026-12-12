@@ -306,7 +306,8 @@ def test_resume_finishes_without_recrawling_saved_conversations(tmp_path: Path) 
         resumed = _run_cli(tmp_path)
         snapshot = resumed.providers[0]
         assert snapshot.status == "ok"
-        assert snapshot.rows[0].pct_used == 8
+        assert snapshot.rows == []
+        assert snapshot.metadata["accounting"]["interactions"] == 4
         assert snapshot.metadata["accounting"]["raw_finals"] == 4
         completed = _ledger(tmp_path)
         assert not completed.partial

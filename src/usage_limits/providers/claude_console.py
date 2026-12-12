@@ -72,7 +72,7 @@ def _pct_used(granted: int, remaining: int) -> float:
     return (granted - remaining) / granted * 100
 
 
-class ClaudeConsoleProvider(ProviderAccount):
+class ClaudeConsoleProvider(ProviderAccount[ClaudeConsoleRaw]):
     """Claude Console prepaid API credit balance via the platform.claude.com session."""
 
     slug = "claude-console"
@@ -120,13 +120,12 @@ class ClaudeConsoleProvider(ProviderAccount):
         exponent = credits["balance"]["credits"]["exponent"]
         amount = credits["amount"]
         grants = _grants(credits)
-        if amount <= 0:
-            total_pct = 100.0
-        else:
-            total_pct = _pct_used(
-                sum(g["granted_amount_minor_units"] for g in grants),
-                sum(g["remaining_amount_minor_units"] for g in grants),
-            )
+        if not grants:
+            return []
+        total_pct = _pct_used(
+            sum(g["granted_amount_minor_units"] for g in grants),
+            sum(g["remaining_amount_minor_units"] for g in grants),
+        )
         rows = [
             UsageRow(
                 identifier=(

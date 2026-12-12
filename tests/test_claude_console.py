@@ -41,12 +41,12 @@ def test_rows_show_total_balance_then_each_grant() -> None:
     ]
 
 
-def test_overdrawn_balance_is_one_negative_total_row() -> None:
-    rows = ClaudeConsoleProvider().to_rows(captured_raw(OVERDRAWN))
-
-    assert [(r.identifier, r.pct_used, r.reset_at) for r in rows] == [
-        ("Claude Console credits: -$3.04 left", 100, None),
-    ]
+def test_overdrawn_balance_has_no_grant_denominator() -> None:
+    provider = ClaudeConsoleProvider()
+    raw = captured_raw(OVERDRAWN)
+    rows = provider.to_rows(raw)
+    assert rows == []
+    assert provider.metadata(raw, rows)["balance"] == -3.04
 
 
 def test_metadata_reports_selected_organization_and_balance() -> None:
@@ -134,4 +134,4 @@ def test_live_console_balance() -> None:
     raw = provider.fetch_raw()
     rows = provider.to_rows(raw)
 
-    assert rows[0].identifier.startswith("Claude Console credits: ")
+    assert provider.metadata(raw, rows)["balance"] == raw["credits"]["amount"] / 100

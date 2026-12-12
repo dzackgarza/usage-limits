@@ -2,7 +2,6 @@
 
 * OpenCodeGoProvider — fetches /workspace/{id}/go
 * OpenCodeZenProvider — probes free inference availability without credentials.
-  Accepted requests show 0% used; rate-limited requests show 100% used.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import ModelAvailability, UsageRow
 
 
 class OpenCodeRaw(TypedDict):
@@ -156,13 +155,8 @@ class OpenCodeGoProvider(ProviderAccount):
         pass
 
 
-class OpenCodeZenProvider(ProviderAccount):
-    """OpenCode Zen health check.
-
-    An accepted free inference request shows 0% used; HTTP 429 shows 100%
-    used. Other HTTP errors and timeouts propagate. This is an availability
-    indicator, not a metered usage total.
-    """
+class OpenCodeZenProvider(ProviderAccount[OpenCodeZenRaw]):
+    """Health observation for the configured inference model."""
 
     slug = "opencode-zen"
     name = "OpenCode Zen"
@@ -193,11 +187,17 @@ class OpenCodeZenProvider(ProviderAccount):
         return {"available": True}
 
     def to_rows(self, raw: OpenCodeZenRaw) -> list[UsageRow]:
+        return []
+
+    def availability(
+        self, raw: OpenCodeZenRaw, rows: list[UsageRow]
+    ) -> list[ModelAvailability]:
+        from usage_limits.config import settings
+
         return [
-            UsageRow(
-                identifier="OpenCode Zen",
-                pct_used=0 if raw["available"] else 100,
-                reset_at=None,
+            ModelAvailability(
+                name=settings.opencode.zen_probe_model,
+                available_now=raw["available"],
             )
         ]
 

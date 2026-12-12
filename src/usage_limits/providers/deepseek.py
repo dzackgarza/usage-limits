@@ -1,21 +1,15 @@
-"""DeepSeek API usage limits provider.
-
-Queries the ``/user/balance`` endpoint to check prepaid account balance.
-Requires ``DEEPSEEK_API_KEY`` env var; raises ``KeyError`` when unset.
-
-A configured ``max_amount`` (default $10 USD) is used to compute the
-``pct_used`` from the ``total_balance`` returned by the API.
-"""
+"""DeepSeek prepaid account balances."""
 
 from __future__ import annotations
 
 import os
-from typing import Any, TypedDict, cast
+from typing import TypedDict, cast
 
 import requests
+from pydantic import JsonValue, TypeAdapter
 
 from usage_limits.base import ProviderAccount
-from usage_limits.table import UsageRow
+from usage_limits.table import ModelAvailability, UsageRow
 
 
 class BalanceInfo(TypedDict):
@@ -30,10 +24,7 @@ class DeepseekBalance(TypedDict):
     balance_infos: list[BalanceInfo]
 
 
-_EMPTY: DeepseekBalance = {"is_available": False, "balance_infos": []}
-
-
-class DeepseekProvider(ProviderAccount):
+class DeepseekProvider(ProviderAccount[DeepseekBalance]):
     """DeepSeek API usage checker (prepaid balance via /user/balance)."""
 
     slug = "deepseek"
@@ -57,37 +48,25 @@ class DeepseekProvider(ProviderAccount):
 
     def to_rows(self, raw: DeepseekBalance) -> list[UsageRow]:
         if not raw["balance_infos"]:
-            return []
+            raise ValueError("DeepSeek returned no currency balances")
+        return []
 
-        from usage_limits.config import settings as _cfg
-
-        info = raw["balance_infos"][0]
-        total = float(info["total_balance"])
-        max_amt = _cfg.deepseek.max_amount
-
-        pct_used = ((max_amt - total) / max_amt) * 100.0
+    def availability(
+        self, raw: DeepseekBalance, rows: list[UsageRow]
+    ) -> list[ModelAvailability]:
         return [
-            UsageRow(
-                identifier=f"DeepSeek (${max_amt:.2f})",
-                pct_used=round(pct_used),
-                reset_at=None,
-            )
+            ModelAvailability(name="DeepSeek balance", available_now=raw["is_available"])
         ]
+
+    def metadata(self, raw: DeepseekBalance, rows: list[UsageRow]) -> dict[str, JsonValue]:
+        balances = TypeAdapter(list[BalanceInfo]).validate_python(raw["balance_infos"], strict=True)
+        return {
+            "available": raw["is_available"],
+            "balance_infos": [dict(info) for info in balances],
+        }
 
     def should_anchor(self, rows: list[UsageRow]) -> bool:
         return False
 
     def notify_always(self, rows: list[UsageRow]) -> None:
         pass
-
-    def metadata(self, raw: Any, rows: list[UsageRow]) -> dict[str, Any]:
-        if not raw["balance_infos"]:
-            return {"available": False}
-        info = raw["balance_infos"][0]
-        return {
-            "available": raw["is_available"],
-            "currency": info["currency"],
-            "total_balance": info["total_balance"],
-            "granted_balance": info["granted_balance"],
-            "topped_up_balance": info["topped_up_balance"],
-        }

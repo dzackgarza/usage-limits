@@ -25,11 +25,12 @@ def test_cli_runs_full_collection_pipeline() -> None:
     assert snapshot["provider"] == "opencode-zen"
     assert snapshot["status"] == "ok", snapshot["errors"]
     assert snapshot["errors"] == []
-    (row,) = snapshot["rows"]
-    assert row["identifier"] == "OpenCode Zen"
-    assert row["pct_used"] in (0, 100)
-    assert row["is_exhausted"] == (row["pct_used"] == 100)
-    assert row["reset_at"] is None
+    from usage_limits.config import settings
+
+    assert snapshot["rows"] == []
+    (probe,) = snapshot["availability"]
+    assert probe["name"] == settings.opencode.zen_probe_model
+    assert probe["available_when"] is None
 
 
 def test_opencode_zen_uses_configured_endpoint(tmp_path: Path) -> None:

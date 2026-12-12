@@ -22,7 +22,7 @@ from urllib.parse import quote, urlencode
 
 import requests
 from curl_cffi import requests as browser_requests
-from pydantic import BaseModel, Field, JsonValue, computed_field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from usage_limits.base import ProviderAccount, _write_json_atomic
 from usage_limits.config import resolve_path, settings
@@ -180,17 +180,6 @@ class ProUsage(TypedDict):
     blocked: bool
     server_reset: str | None
     observed_at: str
-
-
-class ChatGPTProRow(UsageRow):
-    """A message estimate cannot establish whether access is exhausted."""
-
-    server_blocked: bool = Field(exclude=True)
-
-    def _is_exhausted(self) -> bool:
-        return self.server_blocked
-
-    is_exhausted = computed_field(property(_is_exhausted))
 
 
 def _digest(salt: str, value: str) -> str:
@@ -479,7 +468,7 @@ class ChatGPTClient:
         return conversations
 
 
-class ChatGPTProProvider(ProviderAccount):
+class ChatGPTProProvider(ProviderAccount[ProUsage]):
     """History estimates remain separate from the Codex quota provider."""
 
     slug = "chatgpt-pro"
@@ -509,9 +498,15 @@ class ChatGPTProProvider(ProviderAccount):
     def availability(
         self, raw: ProUsage, rows: list[UsageRow]
     ) -> list[ModelAvailability]:
-        if any(row.is_exhausted for row in rows):
-            return super().availability(raw, rows)
-        return []
+        if not raw["blocked"]:
+            return []
+        reset = raw["server_reset"]
+        assert reset is not None
+        return [
+            ModelAvailability(
+                name=self.name, available_now=False, available_when=datetime.fromisoformat(reset)
+            )
+        ]
 
     def fetch_raw(self) -> ProUsage:
         directory = self._get_cache_path().parent
@@ -644,23 +639,7 @@ class ChatGPTProProvider(ProviderAccount):
         }
 
     def to_rows(self, raw: ProUsage) -> list[UsageRow]:
-        count = (
-            str(raw["interactions"])
-            if raw["interactions"] == raw["raw_finals"]
-            else f"{raw['interactions']}–{raw['raw_finals']}"
-        )
-        label = f"ChatGPT Pro weekly — {count} / {raw['limit']} messages · Estimated"
-        reset = raw["server_reset"]
-        return [
-            ChatGPTProRow(
-                identifier=label + (" · server blocked" if raw["blocked"] else ""),
-                pct_used=100
-                if raw["blocked"]
-                else round(100 * raw["interactions"] / raw["limit"]),
-                server_blocked=raw["blocked"],
-                reset_at=datetime.fromisoformat(reset) if reset is not None else None,
-            )
-        ]
+        return []
 
     def metadata(self, raw: ProUsage, rows: list[UsageRow]) -> dict[str, JsonValue]:
         return {

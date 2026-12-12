@@ -142,21 +142,16 @@ def test_history_range_does_not_assert_exhaustion() -> None:
     assert raw["raw_finals"] == 12
     assert raw["remaining_min"] == 0
     assert raw["remaining_max"] == 9
-    (row,) = provider.to_rows(raw)
-    assert "1–12 / 10" in row.identifier
-    assert "Estimated" in row.identifier
-    assert not row.is_exhausted
-    assert row.reset_at is None
-    assert provider.availability(raw, [row]) == []
+    assert provider.to_rows(raw) == []
+    assert provider.availability(raw, []) == []
 
     ledger.finals = {
         key: final.model_copy(update={"group": key})
         for key, final in ledger.finals.items()
     }
-    (row,) = provider.to_rows(provider.summarize(ledger, now, limit=10))
-    assert row.pct_used == 100
-    assert not row.is_exhausted
-    assert row.model_dump()["is_exhausted"] is False
+    over_cap = provider.summarize(ledger, now, limit=10)
+    assert over_cap["interactions"] == 12
+    assert provider.availability(over_cap, provider.to_rows(over_cap)) == []
 
 
 def test_server_reset_anchors_window_and_blocked_access() -> None:
@@ -182,10 +177,8 @@ def test_server_reset_anchors_window_and_blocked_access() -> None:
     assert raw["window_start"] == (reset - timedelta(days=7)).isoformat()
     assert raw["window_basis"] == "server-reset-minus-seven-days"
     assert raw["remaining_max"] == 0
-    (row,) = provider.to_rows(raw)
-    assert row.is_exhausted
-    assert row.reset_at == reset
-    (availability,) = provider.availability(raw, [row])
+    (availability,) = provider.availability(raw, provider.to_rows(raw))
+    assert availability.name == "ChatGPT Pro"
     assert not availability.available_now
     assert availability.available_when == reset
 

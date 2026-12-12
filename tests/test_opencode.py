@@ -48,27 +48,15 @@ def test_opencode_go_to_rows_empty_page_fails_loudly() -> None:
         provider.to_rows({"html": html})
 
 
-def test_opencode_zen_to_rows() -> None:
-    """A successful probe yields 0% (nothing consumed)."""
+def test_opencode_zen_model_observations() -> None:
+    from usage_limits.config import settings
+
     provider = OpenCodeZenProvider()
-    rows = provider.to_rows({"available": True})
-
-    assert len(rows) == 1
-    row = rows[0]
-    assert row.identifier == "OpenCode Zen"
-    assert row.pct_used == 0.0
-    assert row.is_exhausted is False
-    assert row.reset_at is None
-
-
-def test_opencode_zen_to_rows_rate_limited() -> None:
-    """A rate limited probe (429) yields 100% used."""
-    provider = OpenCodeZenProvider()
-    rows = provider.to_rows({"available": False})
-
-    assert len(rows) == 1
-    row = rows[0]
-    assert row.identifier == "OpenCode Zen"
-    assert row.pct_used == 100.0
-    assert row.is_exhausted is True
-    assert row.reset_at is None
+    for accepted in (True, False):
+        raw = {"available": accepted}
+        rows = provider.to_rows(raw)
+        assert rows == []
+        (probe,) = provider.availability(raw, rows)
+        assert probe.name == settings.opencode.zen_probe_model
+        assert probe.available_now is accepted
+        assert probe.available_when is None

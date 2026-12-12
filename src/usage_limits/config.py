@@ -16,9 +16,8 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 
 def resolve_path(raw: str) -> Path:
@@ -105,8 +104,6 @@ class OllamaSettings(BaseModel):
 class DeepseekSettings(BaseModel):
     api_base: str = "https://api.deepseek.com"
     balance_endpoint: str = "/user/balance"
-    max_amount: float = 10.0
-    """Maximum prepaid amount (USD). Used to compute pct_used from total_balance."""
 
 
 class OpenCodeSettings(BaseModel):
@@ -172,7 +169,7 @@ class Settings(BaseModel):
 _DEFAULT_CONFIG_PATH = Path("~/.config/usage-limits/config.toml").expanduser()
 
 
-def _load_toml(path: Path) -> dict[str, Any]:
+def _load_toml(path: Path) -> dict[str, JsonValue]:
     """Load a TOML file, returning an empty dict if the file is absent.
 
     Propagates decoding and other OSErrors loudly.

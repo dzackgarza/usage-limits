@@ -389,7 +389,17 @@ def collect_account[Raw](
             raw, observed = reader._fetch_with_cache(force=True)
             rows = reader.to_rows(raw)
 
-    snapshot = ProviderSnapshot(
+    snapshot = _snapshot(reader, raw, rows, observed)
+    if notify:
+        reader.notify_always(rows)
+        reader._handle_notifications(rows)
+    return snapshot
+
+
+def _snapshot[Raw](
+    reader: ProviderAccount[Raw], raw: Raw, rows: list[UsageRow], observed: datetime
+) -> ProviderSnapshot:
+    return ProviderSnapshot(
         provider=reader.slug,
         display_name=reader.name,
         account=reader.account_id,
@@ -399,7 +409,3 @@ def collect_account[Raw](
         saved_resets=reader.saved_resets(raw, at=datetime.now(UTC)),
         metadata={**reader.metadata(raw, rows), "last_updated": observed.isoformat()},
     )
-    if notify:
-        reader.notify_always(rows)
-        reader._handle_notifications(rows)
-    return snapshot

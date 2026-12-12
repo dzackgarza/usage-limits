@@ -216,7 +216,7 @@ Checkmarks indicate implemented + tested.
 | Qoder | :x: | archived — free tier model worse than GPT-4o, unusable for real work |
 | Trae | ✅ | SQLite `storage.json` → `Cloud-IDE-JWT` → ent_usage API |
 | OpenCode Go | ✅ | Chrome cookie → `/workspace/{id}/go` HTML scrape |
-| OpenCode Zen | ⬜️ | disabled (listed in `INACTIVE_PROVIDERS`); free-endpoint probe, 0% when available, 100% on HTTP 429 |
+| OpenCode Zen | ⬜️ | disabled (listed in `INACTIVE_PROVIDERS`); model-specific inference probe |
 | OpenMath | ✅ | Bearer token → `POST /v1/org_model_usage` |
 | ChatGPT Pro | ✅ | Codex ChatGPT auth → conversation history → estimated Pro message counts |
 | DeepSeek | ⬜️ | disabled (listed in `INACTIVE_PROVIDERS`); `DEEPSEEK_API_KEY` → `/user/balance` |

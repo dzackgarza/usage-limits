@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from pydantic import TypeAdapter
 from rich.console import Console
 from rich.panel import Panel
+from rich.text import Text
 
 from usage_limits.contracts import ProviderSnapshot, UsageCollection
+from usage_limits.providers.chatgpt_pro import ProUsage
+from usage_limits.providers.deepseek import BalanceInfo
 from usage_limits.table import UsageTable
 
 __all__ = ["render_collection", "render_provider_snapshot"]
@@ -17,6 +21,42 @@ def _display_title(snapshot: ProviderSnapshot) -> str:
     if snapshot.account and snapshot.account != "default":
         return f"{base} ({snapshot.account})"
     return base
+
+
+def _observations(snapshot: ProviderSnapshot) -> str:
+    match snapshot.provider:
+        case "deepseek":
+            balances = TypeAdapter(list[BalanceInfo]).validate_python(
+                snapshot.metadata["balance_infos"]
+            )
+            lines = [
+                f"{item['currency']} {item['total_balance']} left "
+                f"(granted {item['granted_balance']}, topped up {item['topped_up_balance']})"
+                for item in balances
+            ]
+            (credit,) = snapshot.availability
+            lines.append("Sufficient balance" if credit.available_now else "Insufficient balance")
+            return "\n".join(lines)
+        case "opencode-zen":
+            (probe,) = snapshot.availability
+            outcome = "accepted" if probe.available_now else "rate limited"
+            return f"{probe.name} probe {outcome}"
+        case "claude-console":
+            balance = snapshot.metadata["balance"]
+            assert isinstance(balance, (int, float))
+            sign = "-" if balance < 0 else ""
+            return f"Claude Console credits: {sign}${abs(balance):.2f} left"
+        case "chatgpt-pro":
+            usage = TypeAdapter(ProUsage).validate_python(snapshot.metadata["accounting"])
+            count = str(usage["interactions"])
+            if usage["interactions"] != usage["raw_finals"]:
+                count += f"–{usage['raw_finals']}"
+            text = f"Estimated weekly messages: {count} / {usage['limit']} (assumed cap)"
+            if usage["blocked"]:
+                text += f"\nServer blocked until {usage['server_reset']}"
+            return text
+        case _:
+            raise ValueError(f"{snapshot.provider} reported no usage windows")
 
 
 def render_provider_snapshot(
@@ -56,7 +96,10 @@ def render_provider_snapshot(
         active_console.print()
         return
 
-    UsageTable(console=active_console).render(snapshot.rows, title=title)
+    if snapshot.rows:
+        UsageTable(console=active_console).render(snapshot.rows, title=title)
+    elif snapshot.saved_resets is None:
+        active_console.print(Panel(Text(_observations(snapshot)), title=title))
     if snapshot.saved_resets is not None:
         resets = snapshot.saved_resets
         line = f"Saved resets: {resets.available_count}"

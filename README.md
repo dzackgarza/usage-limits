@@ -107,8 +107,8 @@ read this balance. The provider lists the session's organizations and reads the 
 with the `api` capability.
 
 The first row is the total balance, for example `Claude Console credits: $144.57 left`.
-Its percentage is the share of the listed credit grants already used, or 100 when the
-balance is zero or negative. Each credit grant then has its own row, for example
+With grants, its percentage is the share of the listed grants already used.
+Without grants, the report shows the signed balance alone. Each credit grant has its own row, for example
 `Claude Console API credit (Ultra): $144.56 of $200.00 left, expires 2026-12-19`.
 Grants expire rather than reset, so no row has a reset time. The provider counts as
 available while the total balance is above zero. JSON metadata holds the organization,
@@ -219,7 +219,8 @@ Reads OAuth tokens from the Kiro CLI SQLite database.
 
 ### DeepSeek
 
-Queries the DeepSeek `/user/balance` endpoint for prepaid account balance.
+Queries the DeepSeek `/user/balance` endpoint. Each currency retains its total,
+granted and topped-up amounts. DeepSeek reports whether the balance is sufficient.
 
 - **Setup**: Set the `DEEPSEEK_API_KEY` environment variable.
 
@@ -246,12 +247,12 @@ The workspace ID is auto-discovered from `opencode.ai`.
 ### OpenCode Zen
 
 Pings the free OpenCode inference endpoint as a health check.
-A successful response means the service is available.
+The report identifies the probed model and whether it accepted the request or
+returned HTTP 429. Other errors propagate.
 
 - **Setup**: Nothing required — no auth, no local files.
 
-- **Note**: Shows 0% used when available, 100% on HTTP 429; other errors propagate.
-  The free probe model and API base are configurable under `[opencode]` as
+- The free probe model and API base are configurable under `[opencode]` as
   `zen_probe_model` and `zen_api_base`. Check the current [model catalog](https://opencode.ai/zen/v1/models)
   before replacing a retired free model.
 
