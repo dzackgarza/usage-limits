@@ -54,10 +54,12 @@ boundaries [AG].
 
 ### U4. One provider contract
 
-Providers inherit `UsageProvider` (`src/usage_limits/base.py`), live in
-`src/usage_limits/providers/`, and are registered in
-`src/usage_limits/registry.py` or through the `usage_limits.providers` entry
-point group. Default activation is the registry's `INACTIVE_PROVIDERS`
+The collector owns account resolution, acquisition, interpretation and publication.
+Its approved readers inherit `UsageProvider` in `src/usage_limits/providers/`.
+The registry binds each source to its reader. The `usage_limits.providers`
+entry point group declares aliases for approved sources. The collector reads
+these declarations without importing extension code.
+Default activation is the registry's `INACTIVE_PROVIDERS`
 complement; `usage-limits providers list --json` is its public statement
 [AG, RM].
 
@@ -102,4 +104,4 @@ Amend in place with a version bump: MAJOR when a principle is removed or
 reversed, MINOR when one is added or materially expanded, PATCH for
 clarifications.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 2.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12

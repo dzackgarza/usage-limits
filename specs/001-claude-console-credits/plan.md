@@ -50,7 +50,7 @@ Result: pass. Re-checked after design: pass.
 - **Cookies**: `browser_cookie3.chromium(domain_name=CONSOLE_COOKIE_DOMAIN)` (module constant `platform.claude.com`) yields the cookies, collected into a name→value dict passed to `requests` as `cookies=`; a browser `User-Agent` and `Accept: application/json` header as in the Ollama provider.
 - **Organization selection**: `fetch_raw` unpacks the single organization whose `capabilities` contain `"api"` (`ValueError` when there is not exactly one), requests its credits and calls `raise_for_status()`.
 - **Money**: `minor / 10**exponent` formatted with `exponent` decimals; prefix `$` when `currency == "USD"`, else `"<currency> "`. Exponent from `balance.credits.exponent`.
-- **Overdrawn balance**: `amount` ≤ 0 gives the total row percent 100 and no grant rows when none are listed. Negative money is written `-$3.04`. The currency is asserted to be USD.
+- **Overdrawn balance**: With no grants, show only the signed USD amount, such as `-$3.04`.
 - **Expiry text**: `datetime.fromisoformat(expires_at).date().isoformat()`; null expiry omits the clause.
 
 ## Data model

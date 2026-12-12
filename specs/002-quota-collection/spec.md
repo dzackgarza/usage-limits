@@ -100,8 +100,9 @@ for the registry listing; the collection JSON is exercised by
 - **FR-003**: The cache MUST never return data after a failed live fetch.
 - **FR-004**: Activation MUST be defined only by the registry and reported by
   `providers list --json`.
-- **FR-005**: Third-party providers MUST be loadable from the
-  `usage_limits.providers` entry point group.
+- **FR-005**: Third-party selections MUST resolve through the
+  `usage_limits.providers` entry point group to collector-approved sources
+  under [feature 003 FR-001](../003-collector-owned-reporting/spec.md).
 
 ## Key Entities
 

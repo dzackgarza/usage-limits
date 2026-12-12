@@ -12,7 +12,7 @@ Prerequisites: none. All tasks are coupled: the provider needs the availability 
   - US1 scenario 1: fixture → exactly the two rows of the spec (identifiers, pct 28, `reset_at` None).
   - US1 scenario 2: metadata equals the spec's fields and values.
   - US1 scenario 4: `list_providers()` lists `claude-console` active.
-  - US1 scenario 5: overdrawn fixture → one row `Claude Console credits: -$3.04 left`, pct 100.
+  - US1 scenario 5: overdrawn fixture → `Claude Console credits: -$3.04 left` without quota rows (feature 003 FR-004).
   - Null expiry and purchased-after-included order: a purchased grant with `expires_at` null appears after the included grant with no expiry clause.
   - US2: grant at 100% with amount > 0 → available now; overdrawn fixture → unavailable, `available_when` None, entry name `Claude Console`.
   - US3: missing `amount` → `KeyError`.

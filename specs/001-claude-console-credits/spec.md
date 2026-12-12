@@ -49,7 +49,7 @@ The owner is signed in to platform.claude.com in Chromium. They run `usage-limit
 2. **Given** the same response for organization uuid `00000000-0000-4000-8000-000000000001` named `Console Org` (the test input is that organization plus the captured credits response; the captured response itself holds no organization), **When** metadata is computed, **Then** it equals `organization_uuid` `00000000-0000-4000-8000-000000000001`, `organization_name` `Console Org`, `currency` "USD", `balance` 144.57, and `grants` `[{name: "API credit (Ultra)", granted: 200.0, remaining: 144.56, expires_at: "2026-12-19T00:00:00Z"}]`.
 3. **Given** a signed-in Chromium session, **When** the owner runs `usage-limits --provider claude-console`, **Then** the first row's dollar figure equals the credit balance on the dashboard at that time.
 4. **Given** no provider selection, **When** the owner runs `usage-limits`, **Then** the Claude Console provider is collected with the other active providers (`usage-limits providers list --json` lists `claude-console` with `active` true).
-5. **Given** the captured overdrawn response (`amount` -304, no grants), **When** the provider converts it to rows, **Then** there is exactly one row, `Claude Console credits: -$3.04 left`, percent used 100, no reset time.
+5. **Given** the captured overdrawn response (`amount` -304, no grants), **When** the provider reports it, **Then** the report shows `Claude Console credits: -$3.04 left` alone, without quota rows or a reset.
 
 ---
 
@@ -85,7 +85,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 ### Edge Cases
 
 - **Not exactly one API organization**: selection raises `ValueError`.
-- **No grants and `amount` ≤ 0** (observed, overdrawn): one total row with percent used 100.
+- **No grants and `amount` ≤ 0** (observed, overdrawn): show the signed balance alone.
 - **Purchased credit**: grants from the purchased list (`tranches`) produce rows in the same form as included grants (`promo_tranches`), after them. Their fields are assumed to match the included grant fields; a missing field raises `KeyError`.
 - **Currency other than USD**: not observed; reading the response asserts `currency` is USD.
 - **Grant without expiry** (`expires_at` null): the identifier ends after "left" with no expiry clause.
@@ -99,7 +99,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 - **FR-002**: The provider MUST read the `platform.claude.com` session cookies from the Chromium cookie store, the same store the Ollama and OpenCode Go providers read.
 - **FR-003**: The provider MUST list the session's organizations from `https://platform.claude.com/api/organizations`, select the one organization whose `capabilities` contain `api`, raise `ValueError` when there is not exactly one, and raise every HTTP error.
 - **FR-004**: The provider MUST read the balance from `https://platform.claude.com/api/organizations/{uuid}/prepaid/credits` for the selected organization.
-- **FR-005**: The first row MUST be the total: identifier `Claude Console credits: <money> left`, where money is `amount` / 10^`balance.credits.exponent`, signed; percent used = 100 when `amount` ≤ 0, otherwise Σ(granted − remaining) / Σ granted over all grants × 100; no reset time.
+- **FR-005**: Show the total first as `Claude Console credits: <money> left`, where money is signed `amount` / 10^`balance.credits.exponent`. When grants exist, percent used = Σ(granted − remaining) / Σ granted × 100. Without grants display money alone. Neither case has a reset time.
 - **FR-006**: After the total row, the provider MUST emit one row per grant, included grants (`promo_tranches`) first then purchased grants (`tranches`), each in response order: identifier `Claude Console <grant name>: <remaining> of <granted> left, expires <YYYY-MM-DD>`; percent used = (granted − remaining) / granted × 100; no reset time. Grant amounts use `remaining_amount_minor_units` and `granted_amount_minor_units` with the same exponent as the balance.
 - **FR-007**: Money MUST be written with two decimals for exponent 2 (the exponent's number of decimals in general), prefixed `$`; a negative value puts the minus sign first (`-$3.04`). The currency MUST be USD; any other currency fails an assertion.
 - **FR-008**: The provider's availability MUST be one entry named `Claude Console`, "available now" exactly when `amount` > 0, with no available-when time; it MUST NOT derive availability from the grant rows.
@@ -121,7 +121,7 @@ When the session is missing or the response changes, the owner sees the raw erro
 
 - **SC-001**: With a signed-in Chromium session, `usage-limits` shows a Claude Console row whose dollar figure equals the dashboard's credit balance at that time.
 - **SC-002**: `usage-limits --json` gives the same balance in the provider's metadata.
-- **SC-003**: Each credit grant appears as a row with its dollars left, granted amount and expiry date; an overdrawn balance with no grants appears as one negative total row.
+- **SC-003**: Each credit grant appears as a row with its dollars left, granted amount and expiry date. An overdrawn balance with no grants appears as a signed monetary amount alone.
 - **SC-004**: A signed-out session shows an error in the Claude Console panel.
 
 ## Assumptions
