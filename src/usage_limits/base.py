@@ -86,6 +86,8 @@ class UsageProvider(ABC):
 
     def _available_now(self, rows: list[UsageRow]) -> bool:
         """Usable only when no window is exhausted."""
+        if not rows:
+            raise ValueError(f"{self.provider_name()} reported no usage windows")
         return not any(row.is_exhausted for row in rows)
 
     def _available_when(self, rows: list[UsageRow]) -> datetime | None:
