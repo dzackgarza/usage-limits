@@ -8,7 +8,7 @@ Each unit depends on the previous one. Each heading is one native commit and pus
 
 Paths: tests/test_collector.py
 
-- [ ] T001 [US1] Reproduce the entry-point authority defect through actual distribution metadata and the public registry. In tests/test_collector.py prove that a declaration cannot execute arbitrary code or publish an invented measurement. Prove the approved Claude alias uses the canonical source, captured cache, account, selection and deduplication in single and aggregate collection. Run `just test-file tests/test_collector.py` once against the original implementation. Confirm failure at the requested behavior before landing the red regression.
+- [x] T001 [US1] Reproduce the entry-point authority defect through actual distribution metadata and the public registry. In tests/test_collector.py prove that a declaration cannot execute arbitrary code or publish an invented measurement. Prove the approved Claude alias uses the canonical source, captured cache, account, selection and deduplication in single and aggregate collection. Run `just test-file tests/test_collector.py` once against the original implementation. Confirm failure at the requested behavior before landing the red regression.
 
 ### Unit 2: T002
 
