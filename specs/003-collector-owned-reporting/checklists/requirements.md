@@ -16,3 +16,4 @@ The reviewer checks requirements quality. Check marks indicate that a requiremen
 - [x] CHK005 Each story names an independent observable test.
 - [x] CHK006 FR-006 and FR-007 specify selection, terminal, JSON and availability outcomes.
 - [x] CHK007 SC-001 through SC-003 distinguish captured evidence from required live proof.
+- [x] CHK008 Story 3 and FR-005 define strict validation of the complete DeepSeek response and Boolean agreement across metadata and availability.

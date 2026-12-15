@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import TypedDict, cast
+from typing import TypedDict
 
 import requests
 from pydantic import JsonValue, TypeAdapter
@@ -22,6 +22,13 @@ class BalanceInfo(TypedDict):
 class DeepseekBalance(TypedDict):
     is_available: bool
     balance_infos: list[BalanceInfo]
+
+
+_BALANCE_ADAPTER: TypeAdapter[DeepseekBalance] = TypeAdapter(DeepseekBalance)
+
+
+def _validated_balance(raw: DeepseekBalance) -> DeepseekBalance:
+    return _BALANCE_ADAPTER.validate_python(raw, strict=True)
 
 
 class DeepseekProvider(ProviderAccount[DeepseekBalance]):
@@ -44,24 +51,31 @@ class DeepseekProvider(ProviderAccount[DeepseekBalance]):
             url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30
         )
         resp.raise_for_status()
-        return cast(DeepseekBalance, resp.json())
+        return _BALANCE_ADAPTER.validate_python(resp.json(), strict=True)
 
     def to_rows(self, raw: DeepseekBalance) -> list[UsageRow]:
-        if not raw["balance_infos"]:
+        validated = _validated_balance(raw)
+        if not validated["balance_infos"]:
             raise ValueError("DeepSeek returned no currency balances")
         return []
 
     def availability(
         self, raw: DeepseekBalance, rows: list[UsageRow]
     ) -> list[ModelAvailability]:
+        validated = _validated_balance(raw)
         return [
-            ModelAvailability(name="DeepSeek balance", available_now=raw["is_available"])
+            ModelAvailability(
+                name="DeepSeek balance",
+                available_now=validated["is_available"],
+            )
         ]
 
-    def metadata(self, raw: DeepseekBalance, rows: list[UsageRow]) -> dict[str, JsonValue]:
-        balances = TypeAdapter(list[BalanceInfo]).validate_python(raw["balance_infos"], strict=True)
+    def metadata(
+        self, raw: DeepseekBalance, rows: list[UsageRow]
+    ) -> dict[str, JsonValue]:
+        validated = _validated_balance(raw)
         return {
-            "available": raw["is_available"],
+            "available": validated["is_available"],
             "balance_infos": [
                 {
                     "currency": info["currency"],
@@ -69,7 +83,7 @@ class DeepseekProvider(ProviderAccount[DeepseekBalance]):
                     "granted_balance": info["granted_balance"],
                     "topped_up_balance": info["topped_up_balance"],
                 }
-                for info in balances
+                for info in validated["balance_infos"]
             ],
         }
 

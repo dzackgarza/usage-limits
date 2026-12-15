@@ -18,7 +18,7 @@ U1–U3 require exact source values, typed boundaries and original errors. U4 bi
 
 1. Commit the failing boundary regression first. Use actual distribution metadata and a captured Claude cache. Retain the focused runner log and distinguish assertions from setup errors.
 2. Close the extension boundary and centralize acquisition and publication in registry.py and base.py. Update contracts.py for account identity. Verify the discovery regression through both collection interfaces.
-3. Interpret balances, probes and estimates with their approved readers and rendering.py. Prove exact JSON, availability and terminal output from verified inputs. Remove the DeepSeek ceiling and update consumers in the same unit.
+3. Interpret balances, probes and estimates with their approved readers and rendering.py. Prove exact JSON, availability and terminal output from verified inputs. Remove the DeepSeek ceiling and update consumers in the same unit. Validate the complete DeepSeek response strictly through the typed boundary so `is_available` must be a JSON Boolean, source balance strings remain exact, and malformed evidence fails before a successful snapshot.
 4. Use one measured percentage rule in table.py and all quota readers. Validate window evidence, preserve optional windows and reset behavior, and remove unsupported availability claims. Prove each changed source rule. Update setup and extension documentation.
 
 Use the public focused selector in [quickstart](quickstart.md). Native commits and pushes own their assigned hook checks. Hosted CI owns credential-independent acceptance and typing. Live proof uses the existing selected service boundary when acquisition or authentication changes.
