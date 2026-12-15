@@ -1,6 +1,10 @@
 """ChatGPT Pro accounting uses conversation graph structure, never message text."""
 
+import base64
+import json
+import threading
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -189,12 +193,12 @@ def test_server_reset_anchors_window_and_blocked_access() -> None:
     assert raw["window_basis"] == "provisional-rolling-seven-days"
 
 
-def test_chatgpt_pro_is_in_default_collection() -> None:
+def test_chatgpt_pro_is_inactive_in_default_collection() -> None:
     assert get_provider_class("chatgpt-pro") is ChatGPTProProvider
     (registered,) = [
         provider for provider in list_providers() if provider.provider == "chatgpt-pro"
     ]
-    assert registered.active
+    assert not registered.active
 
 
 def test_missing_login_is_unavailable(tmp_path: Path) -> None:
@@ -208,3 +212,112 @@ def test_missing_current_node_fails_instead_of_returning_zero() -> None:
     )
     with pytest.raises(KeyError):
         extract_finals(conversation, "conversation", "salt")
+
+
+def test_sidebar_skips_stale_project_pagination(tmp_path: Path) -> None:
+    requested_paths: list[str] = []
+    cutoff = datetime(2026, 12, 10, 0, 0, tzinfo=UTC)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requested_paths.append(self.path)
+            if self.path.startswith("/backend-api/conversations?"):
+                body = {"items": [], "total": 0}
+            elif self.path.startswith("/backend-api/gizmos/snorlax/sidebar?"):
+                body = {
+                    "items": [
+                        {
+                            "gizmo": {"gizmo": {"id": "proj-stale"}},
+                            "conversations": {
+                                "items": [
+                                    {
+                                        "id": "old-conv",
+                                        "update_time": "2026-12-01T00:00:00Z",
+                                    }
+                                ],
+                                "cursor": "stale-next",
+                            },
+                        },
+                        {
+                            "gizmo": {"gizmo": {"id": "proj-active"}},
+                            "conversations": {
+                                "items": [
+                                    {
+                                        "id": "recent-1",
+                                        "update_time": "2026-12-12T00:00:00Z",
+                                    }
+                                ],
+                                "cursor": "active-p2",
+                            },
+                        },
+                    ],
+                    "cursor": None,
+                }
+            elif self.path == "/backend-api/gizmos/proj-active/conversations?cursor=0":
+                body = {
+                    "items": [
+                        {
+                            "id": "recent-1",
+                            "update_time": "2026-12-12T00:00:00Z",
+                        },
+                        {
+                            "id": "recent-2",
+                            "update_time": "2026-12-11T00:00:00Z",
+                        },
+                    ],
+                    "cursor": None,
+                }
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            payload = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    payload = (
+        base64.urlsafe_b64encode(
+            json.dumps(
+                {"https://api.openai.com/auth": {"chatgpt_account_id": "acct"}}
+            ).encode()
+        )
+        .rstrip(b"=")
+        .decode()
+    )
+    auth_file = tmp_path / "auth.json"
+    auth_file.write_text(
+        json.dumps(
+            {
+                "auth_mode": "chatgpt",
+                "tokens": {
+                    "access_token": f"hdr.{payload}.sig",
+                    "account_id": "acct",
+                },
+            }
+        )
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = ChatGPTClient(
+        auth_file,
+        origin=f"http://127.0.0.1:{server.server_port}",
+        refresh_deadline_seconds=15.0,
+    )
+    try:
+        conversations = client.history(cutoff)
+    finally:
+        client.close()
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+    assert set(conversations) == {"recent-1", "recent-2"}
+    assert not any("proj-stale" in path for path in requested_paths)
+    assert any("conversations_per_gizmo=5" in path for path in requested_paths)

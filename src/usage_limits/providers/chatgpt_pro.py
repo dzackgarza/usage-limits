@@ -133,6 +133,7 @@ class Gizmo(BaseModel):
 
 class Project(BaseModel):
     gizmo: Gizmo
+    conversations: ProjectPage
 
 
 class SidebarPage(BaseModel):
@@ -424,11 +425,11 @@ class ChatGPTClient:
                         "ChatGPT history pagination stopped before its total"
                     )
 
-        projects: set[str] = set()
+        projects_to_paginate: set[str] = set()
         cursor: str | None = None
         seen: set[str] = set()
         while True:
-            sidebar_query = {"owned_only": "true", "conversations_per_gizmo": "0"}
+            sidebar_query = {"owned_only": "true", "conversations_per_gizmo": "5"}
             if cursor is not None:
                 sidebar_query["cursor"] = cursor
             sidebar = SidebarPage.model_validate(
@@ -436,14 +437,22 @@ class ChatGPTClient:
                     "/backend-api/gizmos/snorlax/sidebar?" + urlencode(sidebar_query)
                 )
             )
-            projects.update(item.gizmo.gizmo.id for item in sidebar.items)
+            for project_item in sidebar.items:
+                page_project = project_item.conversations
+                for item in page_project.items:
+                    if item.update_time >= cutoff:
+                        previous = conversations.get(item.id)
+                        if previous is None or previous.update_time < item.update_time:
+                            conversations[item.id] = item
+                if page_project.needs_next_page(cutoff):
+                    projects_to_paginate.add(project_item.gizmo.gizmo.id)
             cursor = sidebar.cursor
             if cursor is None:
                 break
             if cursor in seen:
                 raise ValueError("ChatGPT project sidebar repeated a cursor")
             seen.add(cursor)
-        for project in sorted(projects):
+        for project in sorted(projects_to_paginate):
             cursor = "0"
             seen = set()
             while True:
@@ -504,7 +513,9 @@ class ChatGPTProProvider(ProviderAccount[ProUsage]):
         assert reset is not None
         return [
             ModelAvailability(
-                name=self.name, available_now=False, available_when=datetime.fromisoformat(reset)
+                name=self.name,
+                available_now=False,
+                available_when=datetime.fromisoformat(reset),
             )
         ]
 

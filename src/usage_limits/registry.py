@@ -71,6 +71,7 @@ FIRST_PARTY_PROVIDERS = MappingProxyType(
 INACTIVE_PROVIDERS: frozenset[str] = frozenset(
     {
         "agy-secret-pool",
+        "chatgpt-pro",
         "cursor",
         "deepseek",
         "opencode-go",
@@ -87,7 +88,9 @@ def _provider_classes() -> dict[str, type[ProviderAccount]]:
         f"{reader.__module__}:{reader.__name__}": reader
         for reader in FIRST_PARTY_PROVIDER_CLASSES
     }
-    for declaration in sorted(entry_points(group="usage_limits.providers"), key=lambda ep: ep.name):
+    for declaration in sorted(
+        entry_points(group="usage_limits.providers"), key=lambda ep: ep.name
+    ):
         if declaration.name in providers or declaration.value not in approved:
             raise ValueError(f"Invalid provider declaration: {declaration}")
         providers[declaration.name] = approved[declaration.value]
@@ -107,10 +110,14 @@ def list_providers() -> list[RegisteredProvider]:
     ]
 
 
-def _resolve(provider: str, readers: dict[str, type[ProviderAccount]]) -> type[ProviderAccount]:
+def _resolve(
+    provider: str, readers: dict[str, type[ProviderAccount]]
+) -> type[ProviderAccount]:
     if provider not in readers:
         available = ", ".join(sorted(readers))
-        raise ValueError(f"Unknown provider {provider!r}. Available providers: {available}")
+        raise ValueError(
+            f"Unknown provider {provider!r}. Available providers: {available}"
+        )
     return readers[provider]
 
 
@@ -168,14 +175,22 @@ def collect_all(
     selected = (
         dict.fromkeys(_resolve(name, readers) for name in providers)
         if providers
-        else {reader: None for reader in FIRST_PARTY_PROVIDER_CLASSES if reader.slug not in INACTIVE_PROVIDERS}
+        else {
+            reader: None
+            for reader in FIRST_PARTY_PROVIDER_CLASSES
+            if reader.slug not in INACTIVE_PROVIDERS
+        }
     )
-    instances = [account for reader in selected for account in reader.resolve_accounts()]
+    instances = [
+        account for reader in selected for account in reader.resolve_accounts()
+    ]
 
     snapshots: list[ProviderSnapshot] = []
     with ThreadPoolExecutor(max_workers=len(instances)) as pool:
         futures = {
-            pool.submit(collect_account, instance, notify=notify, anchor=anchor): instance
+            pool.submit(
+                collect_account, instance, notify=notify, anchor=anchor
+            ): instance
             for instance in instances
         }
         for future in as_completed(futures):

@@ -231,7 +231,7 @@ def _history_routes(
         "/backend-api/conversations?offset=0&limit=100&order=updated&is_archived=true": CapturedResponse(
             {"items": [], "total": 0}
         ),
-        "/backend-api/gizmos/snorlax/sidebar?owned_only=true&conversations_per_gizmo=0": CapturedResponse(
+        "/backend-api/gizmos/snorlax/sidebar?owned_only=true&conversations_per_gizmo=5": CapturedResponse(
             {"items": [], "cursor": None}
         ),
         "/backend-api/conversation/conversation-a": CapturedResponse(
@@ -353,8 +353,16 @@ def test_repeated_project_cursor_stops_before_another_request(tmp_path: Path) ->
         "/backend-api/conversations?offset=0&limit=100&order=updated&is_archived=true": CapturedResponse(
             {"items": [], "total": 0}
         ),
-        "/backend-api/gizmos/snorlax/sidebar?owned_only=true&conversations_per_gizmo=0": CapturedResponse(
-            {"items": [{"gizmo": {"gizmo": {"id": "project"}}}], "cursor": None}
+        "/backend-api/gizmos/snorlax/sidebar?owned_only=true&conversations_per_gizmo=5": CapturedResponse(
+            {
+                "items": [
+                    {
+                        "gizmo": {"gizmo": {"id": "project"}},
+                        "conversations": project_page.payload,
+                    }
+                ],
+                "cursor": None,
+            }
         ),
         "/backend-api/gizmos/project/conversations?cursor=0": project_page,
         "/backend-api/gizmos/project/conversations?cursor=repeat": project_page,

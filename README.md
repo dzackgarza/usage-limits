@@ -64,7 +64,7 @@ field in `usage-limits providers list --json` is false.
 | Claude Code | App-owned subscription OAuth | Run `usage-limits login claude` |
 | Claude Console | Cookie session, prepaid credit balance | Sign in at platform.claude.com in Chromium |
 | Codex | Local OAuth | Run `usage-limits login codex` (or `codex login`) |
-| ChatGPT Pro | Estimated message counts from ChatGPT history | Run `codex login`, then `usage-limits` |
+| ChatGPT Pro | Archived; inactive by default | Run `usage-limits --provider chatgpt-pro` to collect explicitly |
 | Copilot | GitHub CLI token | Run `gh auth login` |
 | Cursor | SQLite database | Have Cursor installed and logged in |
 | DeepSeek | API key + balance query | Set `DEEPSEEK_API_KEY` environment variable |
@@ -132,8 +132,9 @@ would restore a usage window now.
 
 ### ChatGPT Pro
 
-Run `usage-limits` to collect ChatGPT Pro alongside the other active providers.
-Use `usage-limits --provider chatgpt-pro` to collect it alone.
+OpenAI reports Codex, ChatGPT, and Pro usage in one pool, so default collection
+reports that pool through Codex. ChatGPT Pro is inactive by default.
+Run `usage-limits --provider chatgpt-pro` to collect the history estimate explicitly.
 It follows the accounting observations in [CodexBar issue 3436](https://github.com/steipete/CodexBar/issues/3436).
 
 The meter counts completed Pro assistant messages across active, archived, and Project conversations.
