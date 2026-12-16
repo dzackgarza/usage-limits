@@ -8,6 +8,7 @@ from typing import TypedDict, cast
 from curl_cffi import requests as browser_requests
 from pydantic import JsonValue
 
+from usage_limits.auth.session import configure_session_bus
 from usage_limits.base import ProviderAccount
 from usage_limits.config import settings
 from usage_limits.table import ModelAvailability, UsageRow, measured_percent
@@ -79,6 +80,7 @@ class ClaudeDuetProvider(ProviderAccount[ClaudeDuetRaw]):
     def _cookies(self) -> dict[str, str]:
         from browser_cookie3 import chromium
 
+        configure_session_bus()
         cookies: dict[str, str] = {}
         for cookie in chromium(domain_name=DUET_COOKIE_DOMAIN):
             assert cookie.value is not None
