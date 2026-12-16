@@ -71,31 +71,7 @@ class FreebuffSessionRaw(TypedDict, total=False):
     rateLimitsByModel: dict[str, RateLimitDetail] | None
 
 
-class BalanceBreakdown(TypedDict):
-    free: float
-    referral: float
-    referral_legacy: float
-    subscription: float
-    purchase: float
-    admin: float
-    organization: float
-    ad: float
-
-
-class FreebuffUsageRaw(TypedDict):
-    type: str
-    usage: float
-    remainingBalance: float
-    balanceBreakdown: BalanceBreakdown
-    next_quota_reset: str
-
-
-class FreebuffRawPayload(TypedDict):
-    session: FreebuffSessionRaw
-    usage: FreebuffUsageRaw
-
-
-class FreebuffProvider(ProviderAccount[FreebuffRawPayload]):
+class FreebuffProvider(ProviderAccount[FreebuffSessionRaw]):
     """Freebuff usage checker."""
 
     slug = "freebuff"
@@ -138,20 +114,8 @@ class FreebuffProvider(ProviderAccount[FreebuffRawPayload]):
             authToken=token,
         )
 
-    def fetch_raw(self) -> FreebuffRawPayload:
+    def fetch_raw(self) -> FreebuffSessionRaw:
         creds = self.get_credentials()
-
-        usage_resp = requests.post(
-            settings.freebuff.usage_url,
-            headers={
-                "Authorization": f"Bearer {creds['authToken']}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-            json={"fingerprintId": creds["fingerprintId"]},
-            timeout=30,
-        )
-        usage_resp.raise_for_status()
 
         session_resp = requests.get(
             settings.freebuff.api_url,
@@ -164,25 +128,18 @@ class FreebuffProvider(ProviderAccount[FreebuffRawPayload]):
         )
         session_resp.raise_for_status()
 
-        return cast(
-            FreebuffRawPayload,
-            {
-                "usage": usage_resp.json(),
-                "session": session_resp.json(),
-            },
-        )
+        return cast(FreebuffSessionRaw, session_resp.json())
 
-    def to_rows(self, raw: FreebuffRawPayload) -> list[UsageRow]:
+    def to_rows(self, raw: FreebuffSessionRaw) -> list[UsageRow]:
         rows: list[UsageRow] = []
-        session = raw["session"]
-        status = session["status"]
+        status = raw["status"]
 
         if status == "active":
-            remaining = session["remainingMs"]
-            expires_at = session["expiresAt"]
+            remaining = raw["remainingMs"]
+            expires_at = raw["expiresAt"]
             assert remaining is not None
             assert expires_at is not None
-            start = _parse_dt(session["admittedAt"])
+            start = _parse_dt(raw["admittedAt"])
             end = _parse_dt(expires_at)
             assert start is not None and end is not None
             duration = (end - start).total_seconds() * 1000
@@ -196,7 +153,7 @@ class FreebuffProvider(ProviderAccount[FreebuffRawPayload]):
                 )
             )
 
-        daily = session["freebucks"]["daily"]
+        daily = raw["freebucks"]["daily"]
         if daily["limit"] == 0:
             return rows
         rows.append(

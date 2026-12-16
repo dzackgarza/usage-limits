@@ -119,7 +119,6 @@ class TraeSettings(BaseModel):
 
 class FreebuffSettings(BaseModel):
     api_url: str = "https://www.codebuff.com/api/v1/freebuff/session"
-    usage_url: str = "https://www.codebuff.com/api/v1/usage"
 
 
 class OpenMathSettings(BaseModel):
