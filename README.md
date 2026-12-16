@@ -120,6 +120,16 @@ These are undocumented Console endpoints and may change without notice.
 
 - **No local file to configure**: the cookie is read from the Chromium cookie store.
 
+### Claude Duet
+
+Reads the Claude Duet promotional credit usage (`maple_sundial`) from the `claude.ai` web usage API (`GET https://claude.ai/api/organizations/{org_uuid}/usage`). The Claude Code OAuth usage endpoint (`/api/oauth/usage`) returns `maple_sundial: null`, so this provider uses the Chromium `claude.ai` session cookies (`sessionKey`) with `curl_cffi` Chrome impersonation, selects the organization with the `chat` capability, and reads its `maple_sundial` block.
+
+Reports weekly promotional usage and reset time (`Claude Duet (Weekly): $X of $Y left`), an optional daily window when reported, and the overall promotional offer total and end date (`Claude Duet (Promo Total): $X of $Y left`). Availability is true while `state == "available"`, `remaining_dollars > 0`, and `locked_reason` is unset. JSON metadata includes organization info, `currency`, `balance` (`remaining_dollars`), weekly/total dollar fields, `state`, `ends_at`, and `terms_url`. Also available via the `usage-claude-duet` CLI alias.
+
+- **Setup**: Sign in at [claude.ai](https://claude.ai) in Chromium.
+
+- **No local file to configure**: cookies are read from the Chromium cookie store (D-Bus session bus is configured automatically when running headless).
+
 ### Codex
 
 Reads a ChatGPT WHAM API auth file, using either `usage-limits login codex` or the `codex login` command.
