@@ -1,0 +1,21 @@
+{
+  "utilization": 13.381058600000001,
+  "utilization_precise": null,
+  "resets_at": "2026-12-23T05:00:00+00:00",
+  "limit_dollars": 500,
+  "used_dollars": 66.905293,
+  "remaining_dollars": 433.094707,
+  "locked_reason": null,
+  "state": "available",
+  "available_again_at": null,
+  "ends_at": "2027-01-09T07:59:59+00:00",
+  "started": true,
+  "total_used_dollars": 566.918518,
+  "total_limit_dollars": 3500.0,
+  "daily_limit_dollars": null,
+  "daily_limit_unsure": false,
+  "daily_remaining_dollars": null,
+  "daily_resets_at": null,
+  "listed_only": false,
+  "terms_url": "https://support.claude.com/articles/18709048"
+}

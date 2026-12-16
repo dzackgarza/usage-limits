@@ -63,6 +63,7 @@ field in `usage-limits providers list --json` is false.
 | Agy Secret Pool | Archived; inactive by default | Run `usage-limits --provider agy-secret-pool` to collect explicitly |
 | Claude Code | App-owned subscription OAuth | Run `usage-limits login claude` |
 | Claude Console | Cookie session, prepaid credit balance | Sign in at platform.claude.com in Chromium |
+| Claude Duet | Cookie session, `maple_sundial` promo credit | Sign in at claude.ai in Chromium |
 | Codex | Local OAuth | Run `usage-limits login codex` (or `codex login`) |
 | ChatGPT Pro | Archived; inactive by default | Run `usage-limits --provider chatgpt-pro` to collect explicitly |
 | Copilot | GitHub CLI token | Run `gh auth login` |

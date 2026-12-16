@@ -17,6 +17,7 @@ from usage_limits.rendering import render_collection, render_provider_snapshot
 __all__ = [
     "antigravity_main",
     "app",
+    "claude_duet_main",
     "claude_main",
     "codex_main",
     "copilot_main",
@@ -233,6 +234,10 @@ def _provider_alias(
 
 def claude_main() -> None:
     _provider_alias("claude", supports_anchor=True)
+
+
+def claude_duet_main() -> None:
+    _provider_alias("claude-duet", supports_anchor=False)
 
 
 def codex_main() -> None:

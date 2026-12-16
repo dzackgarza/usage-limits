@@ -69,6 +69,10 @@ class ClaudeSettings(BaseModel):
     cache_ttl_seconds: int = 300
 
 
+class ClaudeDuetSettings(BaseModel):
+    base_url: str = "https://claude.ai"
+
+
 class CodexSettings(BaseModel):
     api_url: str = "https://chatgpt.com/backend-api/wham/usage"
 
@@ -148,6 +152,7 @@ class Settings(BaseModel):
     paths: PathsSettings = PathsSettings()
     antigravity: AntigravitySettings = AntigravitySettings()
     claude: ClaudeSettings = ClaudeSettings()
+    claude_duet: ClaudeDuetSettings = ClaudeDuetSettings()
     codex: CodexSettings = CodexSettings()
     chatgpt_pro: ChatGPTProSettings = ChatGPTProSettings()
     copilot: CopilotSettings = CopilotSettings()
