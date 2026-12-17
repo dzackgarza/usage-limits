@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TypedDict, cast
 
 import requests
@@ -20,6 +22,8 @@ from usage_limits.table import UsageRow, reported_percent
 CLAUDE_USAGE_USER_AGENT = "claude-cli/2.1.318 (external, cli)"
 
 CLAUDE_USAGE_URL = "https://claude.ai/settings/usage"
+
+CLAUDE_CODE_CREDENTIALS = Path.home() / ".claude" / ".credentials.json"
 
 
 class ClaudeLimitScope(TypedDict):
@@ -115,6 +119,12 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
                 },
                 timeout=30,
             )
+
+        if self.account_id not in self.store.list_accounts("claude"):
+            login = json.loads(CLAUDE_CODE_CREDENTIALS.read_text())["claudeAiOauth"]
+            resp = _call(login["accessToken"])
+            resp.raise_for_status()
+            return cast(ClaudeUsageResponse, resp.json())
 
         creds = self.get_credentials()
         access_token = creds["access_token"]

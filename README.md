@@ -98,6 +98,8 @@ the service marks `usable_now`. The grant block requires the Claude Code client 
 
 - **File**: `~/.config/usage-limits/credentials/claude/default.json`
 
+Without that file, the provider reads the Claude Code login at `~/.claude/.credentials.json`. It uses that access token as it is and never refreshes it; Claude Code refreshes its own login.
+
 ### Claude Console
 
 Reads the prepaid API credit balance of the Claude Console organization, the figure
@@ -139,7 +141,7 @@ would restore a usage window now.
 
 - **Setup**: Run `usage-limits login codex` (for multi-account support) or `codex login`.
 
-- **Files**: `~/.config/usage-limits/credentials/codex/<account>.json` and fallback to `~/.codex/auth.json`.
+- **Files**: `~/.config/usage-limits/credentials/codex/<account>.json`. With no stored account, the provider reads the Codex CLI login at `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`) as account `codex-cli`. It uses that access token as it is and never refreshes it; the Codex CLI refreshes its own login.
 
 ### ChatGPT Pro
 

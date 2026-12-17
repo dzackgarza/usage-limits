@@ -7,11 +7,13 @@ This provider is fully independent of the Codex CLI and its auth file
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
@@ -23,6 +25,8 @@ import requests
 from usage_limits.base import ProviderAccount
 from usage_limits.contracts import SavedResets
 from usage_limits.table import UsageRow, reported_percent
+
+CODEX_CLI_ACCOUNT = "codex-cli"
 
 
 CODEX_USAGE_URL = "https://chatgpt.com/settings/usage"
@@ -197,6 +201,17 @@ class CodexProvider(ProviderAccount[WhamUsageResponse]):
     def fetch_raw(self) -> WhamUsageResponse:
         from usage_limits.config import settings as _cfg
 
+        if self.account_id == CODEX_CLI_ACCOUNT:
+            auth_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+            tokens = json.loads((auth_home / "auth.json").read_text())["tokens"]
+            resp = requests.get(
+                _cfg.codex.api_url,
+                headers={"Authorization": f"Bearer {tokens['access_token']}"},
+                timeout=30,
+            )
+            resp.raise_for_status()
+            return cast(WhamUsageResponse, resp.json())
+
         creds = self.get_credentials()
         old_token = creds["access_token"]
         resp = requests.get(
@@ -283,7 +298,9 @@ class CodexProvider(ProviderAccount[WhamUsageResponse]):
                             identifier=(
                                 f"{limit_label} ({_window_label(additional_secondary, '7d')})"
                             ),
-                            pct_used=reported_percent(additional_secondary["used_percent"]),
+                            pct_used=reported_percent(
+                                additional_secondary["used_percent"]
+                            ),
                             model=limit_label,
                             reset_at=_ts_to_dt(additional_secondary["reset_at"]),
                         )
@@ -366,7 +383,7 @@ class CodexProvider(ProviderAccount[WhamUsageResponse]):
         ]
 
         if not accounts:
-            return []
+            return [cls(CODEX_CLI_ACCOUNT)]
 
         account_priority: dict[str, tuple[int, float]] = {}
         for email in accounts:
