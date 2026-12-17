@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,8 @@ from usage_limits.registry import collect_all
 @pytest.mark.live
 def test_codex_collects_from_codex_cli_login_without_app_login() -> None:
     assert CredentialStore().list_accounts("codex") == []
-    assert (Path.home() / ".codex" / "auth.json").is_file()
+    auth = Path.home() / ".codex" / "auth.json"
+    assert auth.is_file()
 
     collection = collect_all(providers=["codex"])
 
@@ -19,6 +22,10 @@ def test_codex_collects_from_codex_cli_login_without_app_login() -> None:
     assert snapshot.status == "ok", snapshot.errors
     identifiers = {row.identifier for row in snapshot.rows}
     assert identifiers & {"Codex (5h)", "Codex (7d)"}
+    id_token = json.loads(auth.read_text())["tokens"]["id_token"]
+    payload = id_token.split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    assert snapshot.account == claims["email"]
 
 
 @pytest.mark.live
