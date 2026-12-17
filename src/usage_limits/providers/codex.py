@@ -1,8 +1,8 @@
 """Provider for Codex usage metrics.
 
-Reads OAuth tokens exclusively from the app-owned CredentialStore.
-This provider is fully independent of the Codex CLI and its auth file
-(``~/.codex/auth.json``). It works even if Codex CLI is not installed.
+Reads OAuth tokens from the app-owned CredentialStore. With no stored
+account, reads the Codex CLI login at ``$CODEX_HOME/auth.json`` without
+refreshing it.
 """
 
 from __future__ import annotations
@@ -25,8 +25,6 @@ import requests
 from usage_limits.base import ProviderAccount
 from usage_limits.contracts import SavedResets
 from usage_limits.table import UsageRow, reported_percent
-
-CODEX_CLI_ACCOUNT = "codex-cli"
 
 
 CODEX_USAGE_URL = "https://chatgpt.com/settings/usage"
@@ -199,11 +197,11 @@ class CodexProvider(ProviderAccount[WhamUsageResponse]):
             return cred["access_token"]
 
     def fetch_raw(self) -> WhamUsageResponse:
+        from usage_limits.auth.store import CredentialStore
         from usage_limits.config import settings as _cfg
 
-        if self.account_id == CODEX_CLI_ACCOUNT:
-            auth_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-            tokens = json.loads((auth_home / "auth.json").read_text())["tokens"]
+        if self.account_id not in CredentialStore().list_accounts("codex"):
+            tokens = _codex_cli_tokens()
             resp = requests.get(
                 _cfg.codex.api_url,
                 headers={"Authorization": f"Bearer {tokens['access_token']}"},
@@ -383,7 +381,8 @@ class CodexProvider(ProviderAccount[WhamUsageResponse]):
         ]
 
         if not accounts:
-            return [cls(CODEX_CLI_ACCOUNT)]
+            id_token = _codex_cli_tokens()["id_token"]
+            return [cls(cls("")._make_flow()._get_email_from_id_token(id_token))]
 
         account_priority: dict[str, tuple[int, float]] = {}
         for email in accounts:
@@ -400,6 +399,13 @@ class CodexProvider(ProviderAccount[WhamUsageResponse]):
             ),
         )
         return [cls(email) for email in sorted_accounts]
+
+
+def _codex_cli_tokens() -> CodexTokens:
+    auth_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    return cast(
+        CodexTokens, json.loads((auth_home / "auth.json").read_text())["tokens"]
+    )
 
 
 def _ts_to_dt(ts: int | None) -> datetime | None:

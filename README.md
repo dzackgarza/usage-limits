@@ -141,7 +141,7 @@ would restore a usage window now.
 
 - **Setup**: Run `usage-limits login codex` (for multi-account support) or `codex login`.
 
-- **Files**: `~/.config/usage-limits/credentials/codex/<account>.json`. With no stored account, the provider reads the Codex CLI login at `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`) as account `codex-cli`. It uses that access token as it is and never refreshes it; the Codex CLI refreshes its own login.
+- **Files**: `~/.config/usage-limits/credentials/codex/<account>.json`. With no stored account, the provider reads the Codex CLI login at `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`) under the email in its `id_token`, the same account name the store uses. It uses that access token as it is and never refreshes it; the Codex CLI refreshes its own login.
 
 ### ChatGPT Pro
 
