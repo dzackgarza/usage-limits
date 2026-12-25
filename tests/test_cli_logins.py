@@ -38,3 +38,18 @@ def test_claude_collects_from_claude_code_login_without_app_login() -> None:
     [snapshot] = collection.providers
     assert snapshot.status == "ok", snapshot.errors
     assert snapshot.rows
+
+
+@pytest.mark.live
+def test_antigravity_collects_from_agy_login_without_app_login() -> None:
+    assert CredentialStore().list_accounts("antigravity") == []
+    login_file = Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    login_before = login_file.read_text()
+
+    collection = collect_all(providers=["antigravity"])
+
+    [snapshot] = collection.providers
+    assert snapshot.status == "ok", snapshot.errors
+    assert snapshot.rows
+    assert snapshot.account == json.loads(login_before)["id_token_email"]
+    assert login_file.read_text() == login_before
