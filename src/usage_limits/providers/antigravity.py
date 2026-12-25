@@ -30,10 +30,12 @@ secret is each account's refresh token.
 
 from __future__ import annotations
 
+import json
 import platform
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TypedDict, cast
 
 import requests
@@ -43,6 +45,20 @@ from usage_limits.table import UsageRow, reported_percent
 
 WINDOW_LABELS: dict[str, str] = {"weekly": "Weekly", "5h": "5h"}
 ARCHITECTURE_LABELS = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+AGY_LOGIN = Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+
+
+class AgyToken(TypedDict):
+    refresh_token: str
+
+
+class AgyLogin(TypedDict):
+    token: AgyToken
+    id_token_email: str
+
+
+def _agy_login() -> AgyLogin:
+    return cast(AgyLogin, json.loads(AGY_LOGIN.read_text()))
 
 
 class QuotaBucket(TypedDict, total=False):
@@ -109,13 +125,6 @@ class AntigravityAccount(ProviderAccount[AntigravityRaw]):
         from usage_limits.auth.store import CredentialStore
         from usage_limits.config import settings as _cfg
 
-        store = CredentialStore()
-        cred = store.get("antigravity", self.account_id)
-
-        refresh_token = cred.get("refresh_token")
-        if not refresh_token:
-            raise RuntimeError(f"No refresh token for account {self.account_id}")
-
         cfg = _cfg.antigravity
         flow = LocalhostBrowserFlow(
             client_id=cfg.client_id,
@@ -125,6 +134,15 @@ class AntigravityAccount(ProviderAccount[AntigravityRaw]):
             token_url=cfg.oauth_token_endpoint,
             use_pkce=False,
         )
+
+        store = CredentialStore()
+        if self.account_id not in store.list_accounts("antigravity"):
+            return flow.refresh(_agy_login()["token"]["refresh_token"])["access_token"]
+
+        cred = store.get("antigravity", self.account_id)
+        refresh_token = cred.get("refresh_token")
+        if not refresh_token:
+            raise RuntimeError(f"No refresh token for account {self.account_id}")
 
         result = flow.refresh(refresh_token)
         cred["access_token"] = result["access_token"]
@@ -247,7 +265,6 @@ class AntigravityAccount(ProviderAccount[AntigravityRaw]):
         rows.sort(key=lambda r: self._model_sort_key(r.identifier))
         return rows
 
-
     def should_anchor(self, rows: list[UsageRow]) -> bool:
         return False
 
@@ -263,10 +280,12 @@ class AntigravityAccount(ProviderAccount[AntigravityRaw]):
     def resolve_accounts(cls) -> Sequence[AntigravityAccount]:
         """Return one ``AntigravityAccount`` per credential email.
 
-        Reads from the CredentialStore.
+        Reads from the CredentialStore, else from the agy login of this host.
         """
         from usage_limits.auth.store import CredentialStore
 
         store = CredentialStore()
         accounts = store.list_accounts("antigravity")
+        if not accounts and AGY_LOGIN.is_file():
+            return [cls(_agy_login()["id_token_email"])]
         return [cls(acct) for acct in accounts]

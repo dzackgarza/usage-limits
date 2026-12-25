@@ -85,7 +85,7 @@ Reads OAuth refresh tokens from the internal credential store, then calls the Go
 
 - **Setup**: Run `usage-limits login antigravity` and complete the Google OAuth login.
 
-- **Files**: `~/.config/usage-limits/credentials/antigravity/<account>.json`
+- **Files**: `~/.config/usage-limits/credentials/antigravity/<account>.json`. With no stored account, the provider reads the `agy` login at `~/.gemini/antigravity-cli/antigravity-oauth-token`. It uses the refresh token of that login to get its own access token and never writes the file.
 
 ### Claude Code
 
