@@ -104,6 +104,20 @@ def test_claude_saved_resets_no_grant() -> None:
 
 
 @pytest.mark.live
+def test_empty_app_credential_uses_claude_code_login(tmp_path: Path) -> None:
+    path = tmp_path / "claude" / "default.json"
+    path.parent.mkdir()
+    path.touch()
+    provider = ClaudeProvider()
+    provider.store = CredentialStore(tmp_path)
+
+    raw = provider.fetch_raw()
+
+    assert provider.to_rows(raw)
+    assert raw["cedar_ember"] is not None
+
+
+@pytest.mark.live
 def test_claude_live_usage_includes_reset_inventory() -> None:
     raw = ClaudeProvider().fetch_raw()
 
