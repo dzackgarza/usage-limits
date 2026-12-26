@@ -120,7 +120,7 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
                 timeout=30,
             )
 
-        if self.account_id not in self.store.list_accounts("claude"):
+        if not self.store.has_credential("claude", self.account_id):
             login = json.loads(CLAUDE_CODE_CREDENTIALS.read_text())["claudeAiOauth"]
             resp = _call(login["accessToken"])
             resp.raise_for_status()

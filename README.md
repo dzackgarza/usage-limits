@@ -98,7 +98,9 @@ the service marks `usable_now`. The grant block requires the Claude Code client 
 
 - **File**: `~/.config/usage-limits/credentials/claude/default.json`
 
-Without that file, the provider reads the Claude Code login at `~/.claude/.credentials.json`. It uses that access token as it is and never refreshes it; Claude Code refreshes its own login.
+If the file is missing or empty, the provider reads the Claude Code login at
+`~/.claude/.credentials.json`. Claude Code refreshes its own access token.
+Malformed nonempty credentials raise a parsing error.
 
 ### Claude Console
 

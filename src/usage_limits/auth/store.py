@@ -2,6 +2,7 @@ import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, NotRequired, TypedDict, cast
 
 
@@ -10,7 +11,7 @@ class StoredCredential(TypedDict):
 
     access_token: str
     refresh_token: str | None
-    expires_at: str | None  # ISO8601 string
+    expires_at: str | None
     email: str
     requires_reauth: NotRequired[bool]
     reauth_error_code: NotRequired[str]
@@ -28,12 +29,11 @@ class CredentialStore:
 
     @contextmanager
     def lock(self, provider: str, identifier: str) -> Generator[None]:
-        """Acquire an exclusive lock on the credential file to serialize refresh calls."""
+        """Serialize refreshes across credential replacements."""
         import fcntl
 
-        path = self._credential_path(provider, identifier)
+        path = self._credential_path(provider, identifier).with_suffix(".lock")
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Ensure the file exists so we can open it
         path.touch(mode=0o600, exist_ok=True)
 
         with open(path) as f:
@@ -55,11 +55,16 @@ class CredentialStore:
         """Save a credential for a provider and identifier."""
         path = self._credential_path(provider, identifier)
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Ensure we write with 0o600 permissions for security
-        path.touch(mode=0o600, exist_ok=True)
-        path.chmod(0o600)
-        with path.open("w") as f:
+        with NamedTemporaryFile("w", dir=path.parent, delete_on_close=False) as f:
             json.dump(credential, f, indent=2)
+            f.close()
+            Path(f.name).replace(path)
+
+    def has_credential(self, provider: str, identifier: str) -> bool:
+        try:
+            return self._credential_path(provider, identifier).stat().st_size > 0
+        except FileNotFoundError:
+            return False
 
     def get(self, provider: str, identifier: str) -> StoredCredential:
         """Get a credential. Raises FileNotFoundError if it doesn't exist."""
