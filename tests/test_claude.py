@@ -145,6 +145,7 @@ def test_claude_uses_its_own_oauth_credential(tmp_path: Path) -> None:
 def test_claude_missing_credentials(tmp_path: Path) -> None:
     provider = ClaudeProvider()
     provider.store = CredentialStore(tmp_path)
+    provider.cli_credentials = tmp_path / ".claude" / ".credentials.json"
 
     with pytest.raises(FileNotFoundError):
         provider.fetch_raw()

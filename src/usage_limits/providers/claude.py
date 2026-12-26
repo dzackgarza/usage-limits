@@ -23,8 +23,6 @@ CLAUDE_USAGE_USER_AGENT = "claude-cli/2.1.318 (external, cli)"
 
 CLAUDE_USAGE_URL = "https://claude.ai/settings/usage"
 
-CLAUDE_CODE_CREDENTIALS = Path.home() / ".claude" / ".credentials.json"
-
 
 class ClaudeLimitScope(TypedDict):
     model: dict[str, str | None]
@@ -81,6 +79,7 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
     def __init__(self) -> None:
         super().__init__()
         self.store = CredentialStore()
+        self.cli_credentials = Path.home() / ".claude" / ".credentials.json"
 
     def provider_name(self) -> str:
         return "Claude"
@@ -121,7 +120,7 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
             )
 
         if not self.store.has_credential("claude", self.account_id):
-            login = json.loads(CLAUDE_CODE_CREDENTIALS.read_text())["claudeAiOauth"]
+            login = json.loads(self.cli_credentials.read_text())["claudeAiOauth"]
             resp = _call(login["accessToken"])
             resp.raise_for_status()
             return cast(ClaudeUsageResponse, resp.json())
