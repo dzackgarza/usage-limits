@@ -34,7 +34,7 @@ def test_render_provider_snapshot_includes_account_in_title() -> None:
     raw["cedar_ember"] = {
         "eligible": False, "ineligible_reason": "no_grant", "grants": []
     }
-    report = _snapshot(provider, raw, provider.to_rows(raw), datetime.now(UTC))
+    report = _snapshot(provider, raw, datetime.now(UTC))
     text = _render(report)
     assert "Claude Code (user@example.com)" in text
     assert "Claude (Fable)" in text
@@ -44,7 +44,7 @@ def test_render_provider_snapshot_includes_account_in_title() -> None:
 def test_signed_balance_without_grants() -> None:
     reader = ClaudeConsoleProvider()
     raw = captured_raw(OVERDRAWN)
-    report = _snapshot(reader, raw, reader.to_rows(raw), datetime.now(UTC))
+    report = _snapshot(reader, raw, datetime.now(UTC))
     assert "Claude Console credits: -$3.04 left" in _render(report)
     assert report.rows == []
 
@@ -58,7 +58,7 @@ def test_currency_balances_and_sufficiency() -> None:
             {"currency": "USD", "total_balance": "-0.01", "granted_balance": "0.00", "topped_up_balance": "-0.01"},
         ],
     }
-    report = _snapshot(reader, raw, reader.to_rows(raw), datetime.now(UTC))
+    report = _snapshot(reader, raw, datetime.now(UTC))
     parsed = ProviderSnapshot.model_validate_json(report.model_dump_json())
     assert parsed.metadata["balance_infos"] == raw["balance_infos"]
     assert parsed.rows == []
@@ -77,7 +77,7 @@ def test_currency_balances_and_sufficiency() -> None:
 def test_model_probe(accepted: bool, outcome: str) -> None:
     reader = OpenCodeZenProvider()
     raw = {"available": accepted}
-    report = _snapshot(reader, raw, reader.to_rows(raw), datetime.now(UTC))
+    report = _snapshot(reader, raw, datetime.now(UTC))
     parsed = ProviderSnapshot.model_validate_json(report.model_dump_json())
     assert parsed.rows == []
     (probe,) = AvailabilitySnapshot.from_provider_snapshot(parsed).availability
@@ -99,7 +99,7 @@ def test_estimate_is_a_message_range() -> None:
     reader = ChatGPTProProvider.__new__(ChatGPTProProvider)
     reader.account_id = ledger.account
     raw = reader.summarize(ledger, at, limit=50)
-    report = _snapshot(reader, raw, reader.to_rows(raw), at)
+    report = _snapshot(reader, raw, at)
     assert "Estimated weekly messages: 1–3 / 50 (assumed cap)" in _render(report)
     assert report.rows == []
     assert report.availability == []

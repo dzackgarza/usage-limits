@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote
 
 import requests
@@ -360,12 +361,12 @@ def collect_account[Raw](
     if type(reader) not in FIRST_PARTY_PROVIDER_CLASSES:
         raise ValueError(type(reader))
     raw, observed = reader._fetch_with_cache()
-    snapshot = _snapshot(reader, raw, reader.to_rows(raw), observed)
+    snapshot = _snapshot(reader, raw, observed)
     if anchor and reader.should_anchor(snapshot.rows):
         command = reader.anchor_command()
         if command and reader._anchor_window(command):
             raw, observed = reader._fetch_with_cache(force=True)
-            snapshot = _snapshot(reader, raw, reader.to_rows(raw), observed)
+            snapshot = _snapshot(reader, raw, observed)
 
     if notify:
         reader.notify_always(snapshot.rows)
@@ -374,8 +375,22 @@ def collect_account[Raw](
 
 
 def _snapshot[Raw](
-    reader: ProviderAccount[Raw], raw: Raw, rows: list[UsageRow], observed: datetime
+    reader: ProviderAccount[Raw], raw: Raw, observed: datetime
 ) -> ProviderSnapshot:
+    from usage_limits import measurements
+    from usage_limits.providers.claude import ClaudeProvider, ClaudeUsageResponse
+
+    if isinstance(reader, ClaudeProvider):
+        usage = cast(ClaudeUsageResponse, raw)
+        rows = measurements.to_rows(usage)
+        availability: list[ModelAvailability] = []
+        resets: SavedResets | None = measurements.saved_resets(usage, at=datetime.now(UTC))
+        metadata: Mapping[str, JsonValue] = {}
+    else:
+        rows = reader.to_rows(raw)
+        availability = reader.availability(raw, rows)
+        resets = reader.saved_resets(raw, at=datetime.now(UTC))
+        metadata = reader.metadata(raw, rows)
     if not rows and reader.slug not in {"deepseek", "opencode-zen", "chatgpt-pro", "claude-console"}:
         raise ValueError(f"{reader.name} reported no usage windows")
     return ProviderSnapshot(
@@ -384,7 +399,7 @@ def _snapshot[Raw](
         account=reader.account_id,
         status="ok",
         rows=rows,
-        availability=reader.availability(raw, rows),
-        saved_resets=reader.saved_resets(raw, at=datetime.now(UTC)),
-        metadata={**reader.metadata(raw, rows), "last_updated": observed.isoformat()},
+        availability=availability,
+        saved_resets=resets,
+        metadata={**metadata, "last_updated": observed.isoformat()},
     )
