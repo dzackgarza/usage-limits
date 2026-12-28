@@ -1,4 +1,4 @@
-"""Exercise Claude's server-directed cooldown across independent CLI runs."""
+"""Exercise Claude's request and login boundaries across independent CLI runs."""
 
 import json
 import os
@@ -15,16 +15,45 @@ import pytest
 from usage_limits.contracts import ProviderSnapshot, UsageCollection
 
 
-def collect(home: Path) -> ProviderSnapshot:
+def collect(home: Path, **env: str) -> ProviderSnapshot:
     result = subprocess.run(
         [sys.executable, "-m", "usage_limits", "--provider", "claude", "--json"],
-        env={**os.environ, "HOME": str(home)},
+        env={**os.environ, "HOME": str(home), **env},
         capture_output=True,
         text=True,
         check=True,
     )
     (snapshot,) = UsageCollection.model_validate_json(result.stdout).providers
     return snapshot
+
+
+def test_expired_cli_login_requires_claude_before_usage_request(tmp_path: Path) -> None:
+    config = tmp_path / ".config/usage-limits/config.toml"
+    config.parent.mkdir(parents=True)
+    login = tmp_path / ".claude/.credentials.json"
+    login.parent.mkdir()
+    login.write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "expired", "refreshToken": "local-test", "expiresAt": 1798199027172,
+    }}))
+    original = login.read_bytes()
+    paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            paths.append(self.path)
+            self.send_error(401)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        config.write_text(f'[claude]\napi_url = "http://127.0.0.1:{server.server_port}/api/oauth/usage"\n')
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            snapshot = collect(tmp_path, PATH=str(tmp_path))
+            assert paths == []
+            assert snapshot.errors[0].type == "filenotfounderror"
+            assert "claude" in snapshot.errors[0].message
+            assert login.read_bytes() == original
+        finally:
+            server.shutdown()
 
 
 @pytest.mark.parametrize("http_date", [False, True])
