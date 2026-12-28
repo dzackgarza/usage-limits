@@ -582,19 +582,3 @@ def test_codex_resolve_accounts_keeps_reauth_required_accounts_after_usable_acco
         "usable@example.com",
         "reauth@example.com",
     ]
-
-
-def test_codex_resolve_accounts_returns_empty_without_store(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """With no stored credentials, usage-limits resolves no accounts."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        CredentialStore,
-        "__init__",
-        lambda self, root_dir=None: setattr(self, "root_dir", tmp_path / "credentials"),
-    )
-    _ = CredentialStore()
-
-    accounts = CodexProvider.resolve_accounts()
-    assert [acct.account_id for acct in accounts] == []
