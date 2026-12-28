@@ -68,6 +68,10 @@ for the registry listing; the collection JSON is exercised by
 5. **Given** a Claude Code 429 with a `Retry-After` delay or HTTP date,
    **Then** collectors for that account report the original error without
    sending a request or moving the deadline until the delay expires.
+6. **Given** an expired Claude Code CLI login with a refresh token and no
+   app-owned credential, **Then** initialize Claude Code without a prompt
+   and reread its login before requesting usage. If the CLI is missing or
+   the login remains expired, report that failure without sending the token.
 
 ### User Story 4 - Render snapshots (Priority: P2)
 

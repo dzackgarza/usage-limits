@@ -6,6 +6,9 @@ import fcntl
 import json
 import os
 import shutil
+import subprocess
+import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypedDict, cast
@@ -92,6 +95,40 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
         """Find the claude executable."""
         return shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
 
+    def _initialize_cli(self) -> None:
+        """Let Claude Code refresh its own login without submitting a prompt."""
+        initialize = {
+            "type": "control_request",
+            "request_id": "usage-login",
+            "request": {"subtype": "initialize"},
+        }
+        with tempfile.TemporaryDirectory() as cwd:
+            subprocess.run(
+                [
+                    self._get_claude_bin(), "--safe-mode", "--tools", "",
+                    "--no-session-persistence", "--verbose",
+                    "--input-format", "stream-json", "--output-format", "stream-json", "-p",
+                ],
+                cwd=cwd,
+                env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.cli_credentials.parent)},
+                input=json.dumps(initialize) + "\n",
+                text=True,
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+
+    def _cli_access_token(self) -> str:
+        login = json.loads(self.cli_credentials.read_text())["claudeAiOauth"]
+        if "expiresAt" in login and login["expiresAt"] <= time.time() * 1000:
+            if not login.get("refreshToken"):
+                raise PermissionError("Claude Code login expired. Sign in with claude auth login.")
+            self._initialize_cli()
+            login = json.loads(self.cli_credentials.read_text())["claudeAiOauth"]
+            if login["expiresAt"] <= time.time() * 1000:
+                raise PermissionError("Claude Code could not refresh its expired login.")
+        return login["accessToken"]
+
     def _refresh(self, old_token: str) -> str:
         with self.store.lock("claude", self.account_id):
             credential = self.get_credentials()
@@ -127,8 +164,7 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
             )
 
         if not self.store.has_credential("claude", self.account_id):
-            login = json.loads(self.cli_credentials.read_text())["claudeAiOauth"]
-            resp = _call(login["accessToken"])
+            resp = _call(self._cli_access_token())
             resp.raise_for_status()
             return cast(ClaudeUsageResponse, resp.json())
 

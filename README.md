@@ -99,7 +99,11 @@ the service marks `usable_now`. The grant block requires the Claude Code client 
 - **File**: `~/.config/usage-limits/credentials/claude/default.json`
 
 If the file is missing or empty, the provider reads the Claude Code login at
-`~/.claude/.credentials.json`. Claude Code refreshes its own access token.
+`~/.claude/.credentials.json`. When the access token has expired and a refresh
+token exists, the collector starts Claude Code in safe mode with an initialization
+request only. Claude Code refreshes its own login without a model prompt. The
+collector rereads the file and fails before contacting the usage endpoint if
+the token is still expired.
 Malformed nonempty credentials raise a parsing error.
 
 ### Claude Console
