@@ -23,11 +23,13 @@ from usage_limits.table import ModelAvailability, UsageRow, UsageTable
 
 __all__ = ["ProviderAccount", "UsageProvider"]
 
+
 def _write_json_atomic[Payload](path: Path, payload: Payload) -> None:
-    """Write JSON via a temp file + rename so a crash can't leave a truncated file."""
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload))
-    tmp.replace(path)
+    """Publish complete JSON even when multiple collectors write the same cache."""
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete_on_close=False) as tmp:
+        json.dump(payload, tmp)
+        tmp.close()
+        Path(tmp.name).replace(path)
 
 
 class UsageProvider[Raw](ABC):
