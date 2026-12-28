@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import copy
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
 from typing import cast
 
 import pytest
@@ -24,6 +26,34 @@ ORGANIZATION = {"uuid": "00000000-0000-4000-8000-000000000002", "name": "Chat Or
 def captured_raw() -> ClaudeDuetRaw:
     maple = cast(MapleSundial, json.loads(FIXTURE.read_text()))
     return {"organization": {**ORGANIZATION}, "maple_sundial": maple}
+
+
+def test_overlapping_duet_cache_writes(tmp_path: Path) -> None:
+    """A board refresh and a phone refresh can finish at the same time."""
+    start = Barrier(2)
+    raw = captured_raw()
+
+    def refresh() -> None:
+        provider = ClaudeDuetProvider()
+        provider._state_path = tmp_path
+        start.wait(timeout=5)
+        for _ in range(10):
+            provider._write_cache(raw)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        board = pool.submit(refresh)
+        phone = pool.submit(refresh)
+        board.result()
+        phone.result()
+
+    reader = ClaudeDuetProvider()
+    reader._state_path = tmp_path
+    cached = reader._read_cache()
+    assert cached is not None
+    assert cached[0] == raw
+    assert [row.pct_used for row in reader.to_rows(cached[0])] == [13, 16]
+    path = reader._get_cache_path()
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_rows_show_weekly_and_promo_total() -> None:
