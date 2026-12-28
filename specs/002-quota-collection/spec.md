@@ -51,7 +51,8 @@ for the registry listing; the collection JSON is exercised by
 **Independent Test**: `tests/test_caching.py::test_write_cache_error_wipes_raw_data`,
 `::test_fresh_cache_hit_within_ttl`, `::test_ttl_zero_re_fetches_each_time`,
 `::test_account_providers_do_not_share_fetch_cache_files`,
-`tests/test_cli.py::test_cli_fetch_failure_replaces_stale_cache_and_is_retried`.
+`tests/test_cli.py::test_cli_fetch_failure_replaces_stale_cache_and_is_retried`,
+`tests/test_claude_cooldown.py::test_claude_honors_retry_after_across_processes`.
 
 **Acceptance Scenarios**:
 
@@ -60,10 +61,13 @@ for the registry listing; the collection JSON is exercised by
 2. **Given** a positive TTL (Claude Code, ChatGPT Pro: 300 s) and a fresh
    entry, **Then** the cached result is reused.
 3. **Given** a live-fetch failure, **Then** the entry becomes error-only, raw
-   data is discarded, the failure propagates, and the next collection fetches
-   again.
+   data is discarded, the failure propagates, and the next permitted collection
+   fetches again.
 4. **Given** an account-scoped provider, **Then** each account has its own
    cache file.
+5. **Given** a Claude Code 429 with a `Retry-After` delay or HTTP date,
+   **Then** collectors for that account report the original error without
+   sending a request or moving the deadline until the delay expires.
 
 ### User Story 4 - Render snapshots (Priority: P2)
 

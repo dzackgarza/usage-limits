@@ -8,6 +8,7 @@ import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from math import ceil
 from pathlib import Path
 from typing import cast
 from urllib.parse import quote
@@ -17,6 +18,7 @@ from pydantic import JsonValue
 
 from usage_limits.config import settings
 from usage_limits.contracts import ProviderSnapshot, SavedResets
+from usage_limits.http import retry_after_deadline
 from usage_limits.table import ModelAvailability, UsageRow, UsageTable
 
 __all__ = ["ProviderAccount", "UsageProvider"]
@@ -34,6 +36,7 @@ class UsageProvider[Raw](ABC):
     slug: str
     name: str
     state_dir: str
+    cache_retry_after: bool = False
     cache_ttl_seconds: int = 0
     """How long (in seconds) a cached ``fetch_raw()`` response is considered fresh.
     0 means the cache expires immediately — every call re-fetches."""
@@ -231,9 +234,8 @@ class UsageProvider[Raw](ABC):
     def _read_cache(self, *, ignore_ttl: bool = False) -> tuple[Raw, datetime] | None:
         """Return (raw, last_updated) if a cache entry with data exists, else None.
 
-        Returns None for entries that contain an error (``error_type``
-        is present) or have no raw data — those trigger a live fetch on
-        the next attempt.
+        An active Retry-After deadline preserves the original HTTP error.
+        Other errors and missing data are cache misses.
 
         When *ignore_ttl* is true the TTL freshness check is skipped,
         allowing stale-but-good data to be inspected.
@@ -246,6 +248,13 @@ class UsageProvider[Raw](ABC):
         except json.JSONDecodeError:
             return None
         if "error_type" in data:
+            if "retry_at" in data:
+                remaining = datetime.fromisoformat(data["retry_at"]) - datetime.now(UTC)
+                if remaining > timedelta(0):
+                    response = requests.Response()
+                    response.status_code = data["error_status_code"]
+                    response.headers["Retry-After"] = str(ceil(remaining.total_seconds()))
+                    raise requests.HTTPError(data["error_message"], response=response)
             return None
         last_updated = datetime.fromisoformat(data["last_updated"])
         if (
@@ -273,9 +282,7 @@ class UsageProvider[Raw](ABC):
     def _write_cache_error(self, exc: BaseException) -> datetime:
         """Persist a fetch failure as an error-only cache entry.
 
-        The entry has ``raw: null`` so ``_read_cache`` returns ``None``,
-        forcing the next call to attempt a live fetch.  No old raw data
-        is preserved — stale fallback is never served.
+        Never preserve stale quota data or extend a server deadline on read.
         Returns ``now``.
         """
         now = datetime.now(UTC)
@@ -289,6 +296,10 @@ class UsageProvider[Raw](ABC):
         }
         if isinstance(exc, requests.HTTPError) and exc.response is not None:
             entry["error_status_code"] = exc.response.status_code
+            if self.cache_retry_after and exc.response.status_code == 429:
+                deadline = retry_after_deadline(exc.response.headers.get("Retry-After"), now)
+                if deadline is not None:
+                    entry["retry_at"] = deadline.isoformat()
         _write_json_atomic(path, entry)
         return now
 
@@ -296,7 +307,7 @@ class UsageProvider[Raw](ABC):
         """Return (raw, last_updated), reading from cache when possible.
 
         Cached GOOD data is served within TTL to prevent API hammering.
-        Cached errors are never served — they always trigger a live fetch.
+        A forced refresh can bypass a success TTL but must respect Retry-After.
         On live-fetch failure the exception propagates (no stale fallback)
         so the caller can report it accurately.
 
@@ -305,9 +316,9 @@ class UsageProvider[Raw](ABC):
         2. Live fetch — persists GOOD data on success, error on failure
         3. Propagate exception — when live fetch fails
         """
-        if not force and self.cache_ttl_seconds > 0:
+        if self.cache_retry_after or (not force and self.cache_ttl_seconds > 0):
             cached = self._read_cache()
-            if cached is not None:
+            if not force and cached is not None:
                 return cached
 
         try:

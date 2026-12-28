@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -74,6 +75,7 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
     name = "Claude Code"
     state_dir = "claude_usage"
     cache_ttl_seconds = 300
+    cache_retry_after = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -104,6 +106,12 @@ class ClaudeProvider(ProviderAccount[ClaudeUsageResponse]):
                 credential["refresh_token"] = result["new_refresh_token"]
             self.store.save("claude", self.account_id, credential)
             return credential["access_token"]
+
+    def _fetch_with_cache(self, *, force: bool = False) -> tuple[ClaudeUsageResponse, datetime]:
+        """Serialize the board and phone collectors through the same account cache."""
+        with self._get_cache_path().with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return super()._fetch_with_cache(force=force)
 
     def fetch_raw(self) -> ClaudeUsageResponse:
         def _call(access_token: str) -> requests.Response:

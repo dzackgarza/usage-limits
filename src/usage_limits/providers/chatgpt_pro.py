@@ -14,7 +14,6 @@ import os
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
-from email.utils import parsedate
 from math import ceil
 from pathlib import Path
 from typing import Literal, TypedDict, cast
@@ -26,6 +25,7 @@ from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from usage_limits.base import ProviderAccount, _write_json_atomic
 from usage_limits.config import resolve_path, settings
+from usage_limits.http import retry_after_deadline
 from usage_limits.table import ModelAvailability, UsageRow
 
 PRO_MODELS = frozenset({"gpt-5-5-pro", "gpt-5-6-pro", "gpt-6-pro"})
@@ -185,19 +185,6 @@ class ProUsage(TypedDict):
 
 def _digest(salt: str, value: str) -> str:
     return hashlib.sha256(f"{salt}:{value}".encode()).hexdigest()
-
-
-def _retry_at(raw: str | None, now: datetime) -> datetime | None:
-    if raw is None:
-        return None
-    if raw.isdecimal():
-        delay = int(raw)
-        return now + timedelta(seconds=delay) if delay > 0 else None
-    parsed = parsedate(raw)
-    if parsed is None:
-        return None
-    retry_at = datetime(*parsed[:6], tzinfo=UTC)
-    return retry_at if retry_at > now else None
 
 
 def _save_ledger(path: Path, ledger: Ledger) -> None:
@@ -365,7 +352,7 @@ class ChatGPTClient:
                 timeout=min(30.0, remaining),
             )
             if response.status_code == 429:
-                self.retry_at = _retry_at(
+                self.retry_at = retry_after_deadline(
                     response.headers.get("Retry-After"), datetime.now(UTC)
                 )
             if response.status_code == 401 and attempt == 0:

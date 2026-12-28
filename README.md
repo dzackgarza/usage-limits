@@ -320,7 +320,12 @@ The caching layer:
 
 - Reuses a successful cached result only while it is within a positive TTL. Otherwise it attempts a fresh fetch; a failed live fetch never falls back to stale quota data.
 
-- Persists live-fetch failures as error-only cache entries, discarding any previous raw data and propagating the failure to the caller. An error-only entry is always a cache miss, even within the TTL; the next collection attempts a fresh fetch. This describes the shared cache, not provider-specific OAuth refresh or request cooldown behavior.
+- Persists live-fetch failures as error-only entries and discards the previous raw data. The next collection tries again unless the server supplied a request deadline.
+
+For Claude Code, a 429 with a valid `Retry-After` sets a deadline for that
+account. Concurrent collectors share the deadline. Until it expires, even a
+manual refresh reports `rate_limited` with no quota rows and makes no request.
+The next collection after the deadline contacts Anthropic again.
 
 Successful Claude and Codex snapshots show the saved reset count below their usage
 table, followed by the provider's usage page URL when a reset applies now.
