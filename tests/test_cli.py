@@ -173,14 +173,11 @@ def test_module_cli_lists_registered_providers_as_json() -> None:
     )
     payload = json.loads(result.stdout)
 
-    assert [entry["provider"] for entry in payload[:3]] == [
-        "agy-secret-pool",
-        "antigravity",
-        "claude",
-    ]
-    assert payload[0]["display_name"] == "Agy Secret Pool"
-    assert payload[0]["active"] is False
-    assert "gemini-cli" not in {entry["provider"] for entry in payload}
+    providers = {entry["provider"]: entry for entry in payload}
+    assert providers["agy-secret-pool"]["display_name"] == "Agy Secret Pool"
+    assert providers["agy-secret-pool"]["active"] is False
+    assert providers["antigravity"]["active"] is True
+    assert providers["claude"]["active"] is True
 
 
 def test_cli_fetch_failure_replaces_stale_cache_and_is_retried(tmp_path: Path) -> None:

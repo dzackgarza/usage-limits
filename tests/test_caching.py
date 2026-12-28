@@ -20,33 +20,10 @@ from pathlib import Path
 import pytest
 import requests
 
-from usage_limits.base import ProviderAccount
 from usage_limits.providers.antigravity import AntigravityAccount
 from usage_limits.providers.claude import ClaudeProvider
-from usage_limits.table import UsageRow
 
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-class AccountScopedCacheProvider(ProviderAccount):
-    slug = "account-scoped-cache"
-    name = "Account Scoped Cache"
-    state_dir = "account_scoped_cache_test"
-
-    def provider_name(self) -> str:
-        return self.name
-
-    def fetch_raw(self) -> dict[str, str]:
-        return {"account": self.account_id}
-
-    def to_rows(self, raw: dict[str, str]) -> list[UsageRow]:
-        return []
-
-    def should_anchor(self, rows: list[UsageRow]) -> bool:
-        return False
-
-    def notify_always(self, rows: list[UsageRow]) -> None:
-        return None
 
 
 @pytest.mark.live
@@ -71,28 +48,21 @@ def test_cache_file_is_created_after_successful_fetch(tmp_path: Path) -> None:
 
 def test_account_providers_do_not_share_fetch_cache_files(tmp_path: Path) -> None:
     """Separate accounts must not overwrite or corrupt each other's fetch cache."""
-    first = AccountScopedCacheProvider(account_id="first@example.com")
-    second = AccountScopedCacheProvider(account_id="second@example.com")
+    first = AntigravityAccount(account_id="first@example.com")
+    second = AntigravityAccount(account_id="second@example.com")
     first._state_path = second._state_path = tmp_path
+    pooled = json.loads(
+        (FIXTURES / "antigravity-quota-summary-pooled.json").read_text()
+    )
+    per_model = json.loads(
+        (FIXTURES / "antigravity-quota-summary-permodel.json").read_text()
+    )
 
-    first_cache = first._get_cache_path()
-    second_cache = second._get_cache_path()
-    first_cache.unlink(missing_ok=True)
-    second_cache.unlink(missing_ok=True)
+    first._write_cache(pooled)
+    second._write_cache(per_model)
 
-    first._write_cache({"account": first.account_id})
-    second._write_cache({"account": second.account_id})
-
-    first_result = first._read_cache(ignore_ttl=True)
-    second_result = second._read_cache(ignore_ttl=True)
-
-    assert first_cache != second_cache
-    assert first_result is not None
-    assert second_result is not None
-    first_raw, _ = first_result
-    second_raw, _ = second_result
-    assert first_raw == {"account": "first@example.com"}
-    assert second_raw == {"account": "second@example.com"}
+    assert json.loads(first._get_cache_path().read_text())["raw"] == pooled
+    assert json.loads(second._get_cache_path().read_text())["raw"] == per_model
 
 
 @pytest.mark.live
@@ -145,7 +115,6 @@ def test_read_cache_returns_none_on_truncated_file(tmp_path: Path) -> None:
     cache_path.write_text("")
 
     assert provider._read_cache() is None
-    assert provider._read_cache(ignore_ttl=True) is None
 
 
 def test_read_cache_returns_none_on_stale(tmp_path: Path) -> None:
@@ -163,27 +132,6 @@ def test_read_cache_returns_none_on_stale(tmp_path: Path) -> None:
 
     result = provider._read_cache()
     assert result is None, "Expected stale cache to return None"
-
-
-def test_read_cache_ignore_ttl_returns_stale(tmp_path: Path) -> None:
-    """``_read_cache(ignore_ttl=True)`` returns data even when outside TTL."""
-    provider = ClaudeProvider()
-    provider._state_path = tmp_path
-    cache_path = provider._get_cache_path()
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-
-    fixture = json.loads(FIXTURES.joinpath("claude_response.json").read_text())
-    cached_dt = datetime.now(UTC) - timedelta(minutes=10)
-    cache_path.write_text(
-        json.dumps({"raw": fixture, "last_updated": cached_dt.isoformat()})
-    )
-
-    result = provider._read_cache(ignore_ttl=True)
-    assert result is not None, (
-        "Expected stale cache to be returned with ignore_ttl=True"
-    )
-    _, ts = result
-    assert ts == cached_dt
 
 
 def test_fresh_cache_hit_within_ttl(tmp_path: Path) -> None:

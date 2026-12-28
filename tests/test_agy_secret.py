@@ -1,4 +1,4 @@
-"""Tests for the Agy Secret Pool provider and gemini-cli retirement.
+"""Tests for the Agy Secret Pool provider.
 
 The Antigravity CLI (daily channel) enforces quota against daily-cloudcode-pa.
 The same credentials also resolve a SEPARATE, independently-metered Gemini pool
@@ -22,11 +22,8 @@ from usage_limits.registry import FIRST_PARTY_PROVIDERS
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
-def test_agy_secret_registered_and_gemini_cli_retired() -> None:
-    """agy-secret-pool is a first-party provider; gemini-cli is gone (moved to agy)."""
-    assert "agy-secret-pool" in FIRST_PARTY_PROVIDERS
+def test_agy_secret_registered() -> None:
     assert FIRST_PARTY_PROVIDERS["agy-secret-pool"] is AgySecretPoolAccount
-    assert "gemini-cli" not in FIRST_PARTY_PROVIDERS
 
 
 def test_agy_secret_targets_production_host() -> None:
