@@ -12,7 +12,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
 
-from tests.isolated_home import run_in_home
+from tests.http_replay import run_in_home
 
 
 def _exercise_sink() -> None:
