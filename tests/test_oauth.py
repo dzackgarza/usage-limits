@@ -1,4 +1,5 @@
 import contextlib
+import os
 import threading
 import time
 import urllib.parse
@@ -365,3 +366,78 @@ def test_refresh_json_error_surfaces_response_body() -> None:
 
         with pytest.raises(requests.HTTPError, match="Refresh token expired"):
             flow.refresh("old_refresh_123")
+
+
+def test_login_flow_takes_the_final_address_from_the_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A browser on another device cannot reach the callback of this host.
+
+    The address that the browser ended on, pasted into the terminal, completes
+    the login.
+    """
+    monkeypatch.setenv("BROWSER", "true")
+    cap = StderrCapture()
+    monkeypatch.setattr("sys.stderr", cap)
+    read_end, write_end = os.pipe()
+    terminal_input = os.fdopen(read_end)
+    monkeypatch.setattr("sys.stdin", terminal_input)
+
+    flow = LocalhostBrowserFlow(
+        client_id="test_client",
+        client_secret=None,
+        scopes=["read"],
+        auth_url="https://auth.example.com/auth",
+        token_url="https://token.example.com/token",
+        redirect_host="localhost",
+    )
+
+    result: dict[str, Any] = {}
+    exc = []
+
+    def run_flow() -> None:
+        try:
+            result.update(flow.login())
+        except Exception as e:
+            exc.append(e)
+
+    t = threading.Thread(target=run_flow)
+    t.daemon = True
+
+    with responses.RequestsMock() as rsps:
+        rsps.add(
+            responses.POST,
+            "https://token.example.com/token",
+            json={"access_token": "acc_pasted", "refresh_token": "ref_pasted"},
+            status=200,
+        )
+
+        t.start()
+
+        for _ in range(50):
+            if cap.auth_url:
+                break
+            time.sleep(0.05)
+
+        assert cap.auth_url is not None
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(cap.auth_url).query)
+        redirect_uri = query["redirect_uri"][0]
+        assert redirect_uri.startswith("http://localhost:")
+
+        with os.fdopen(write_end, "w") as terminal:
+            terminal.write(
+                f"{redirect_uri}?code=pasted_code&state={query['state'][0]}\n"
+            )
+
+        t.join(timeout=2.0)
+        assert not t.is_alive()
+        terminal_input.close()
+
+        if exc:
+            raise exc[0]
+
+        assert result["access_token"] == "acc_pasted"
+        body = urllib.parse.parse_qs(str(rsps.calls[0].request.body))
+        assert body["code"][0] == "pasted_code"
+
+    assert "paste the address" in cap.output

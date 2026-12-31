@@ -18,6 +18,10 @@ uv tool install git+https://github.com/dzackgarza/usage-limits
    app-managed OAuth, run a named login command, e.g. `usage-limits login claude`.
    `usage-limits login --help` lists the supported login subcommands; other providers
    use external CLIs, local files, or environment variables.
+   On a host without a browser, for example over SSH, open the printed address on
+   another device. The browser ends on a `localhost` address that it cannot load.
+   Paste that address into the waiting terminal and press Enter.
+   `usage-limits login openmath` needs no paste: it waits for the approval itself.
 3. Run `usage-limits doctor` for local credential and prerequisite checks and setup hints.
    This is not a live quota check or proof that an API credential will work.
 4. Run `usage-limits --provider claude` to collect a single configured provider,
