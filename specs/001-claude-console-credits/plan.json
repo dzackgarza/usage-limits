@@ -1,0 +1,405 @@
+{
+  "schema_version": "speckit.plan.v1",
+  "feature": "001-claude-console-credits",
+  "title": "Tasks: Claude Console credit balance",
+  "issue": null,
+  "workflow": "owner-sdd",
+  "requirements": [],
+  "milestones": [
+    {
+      "id": "v1.0",
+      "title": "Tasks: Claude Console credit balance",
+      "deliverable": "Tasks: Claude Console credit balance",
+      "inspect": "see plan.md",
+      "acceptance_cmd": "just test",
+      "budget_hours": 19
+    }
+  ],
+  "units": [
+    {
+      "id": "U01",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T001"
+      ]
+    },
+    {
+      "id": "U02",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T002"
+      ]
+    },
+    {
+      "id": "U03",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T003"
+      ]
+    },
+    {
+      "id": "U04",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T004"
+      ]
+    },
+    {
+      "id": "U05",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T005"
+      ]
+    },
+    {
+      "id": "U06",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T006"
+      ]
+    },
+    {
+      "id": "U07",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T007"
+      ]
+    },
+    {
+      "id": "U08",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T008"
+      ]
+    },
+    {
+      "id": "U09",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T009"
+      ]
+    },
+    {
+      "id": "U10",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T010"
+      ]
+    },
+    {
+      "id": "U11",
+      "milestone_id": "v1.0",
+      "paths": [],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T011"
+      ]
+    },
+    {
+      "id": "U02_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T012",
+        "T013",
+        "T014"
+      ]
+    },
+    {
+      "id": "U03_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "tests/test_claude_console.py",
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T015"
+      ]
+    },
+    {
+      "id": "U04_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "specs/001-claude-console-credits/debt.md",
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T016"
+      ]
+    },
+    {
+      "id": "U05_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "tests/test_kiro.py",
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T017"
+      ]
+    },
+    {
+      "id": "U06_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "tests/test_trae.py",
+        "tests/fixtures/trae-usage-intl.json",
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T018"
+      ]
+    },
+    {
+      "id": "U07_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "tests/test_cursor.py",
+        "tests/fixtures/cursor-usage-summary.json",
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T019"
+      ]
+    },
+    {
+      "id": "U08_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T020"
+      ]
+    },
+    {
+      "id": "U09_2",
+      "milestone_id": "v1.0",
+      "paths": [
+        "specs/001-claude-console-credits/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T021"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "description": "Commit the two captured credits responses: `tests/fixtures/claude-console-prepaid-credits.json` (from the session capture `console-prepaid-credits.json`, `amount` 14457) and `tests/fixtures/claude-console-prepaid-credits-overdrawn.json` (`amount` -304, no grants).",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T002",
+      "description": "Change `UsageProvider.availability` to `availability(self, raw: ProviderRaw, rows)` in `src/usage_limits/base.py`, pass `raw` from `collect_snapshot`; update the overrides in `providers/antigravity.py`, `providers/chatgpt_pro.py`, `providers/openrouter.py` and the call sites in `tests/test_antigravity.py`, `tests/test_agy_secret.py`, `tests/test_chatgpt_pro.py`, `tests/test_openrouter.py`.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T003",
+      "description": "[US1, US2, US3] Write `tests/test_claude_console.py`:",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T004",
+      "description": "[US1, US2, US3] Implement `src/usage_limits/providers/claude_console.py` per plan; export it from `providers/__init__.py`; register it in `registry.py` (active).",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T005",
+      "description": "Update README (provider coverage table and a \"Claude Console\" setup section) and the AGENTS.md target provider table.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T006",
+      "description": "Select exactly one `api` organization and raise every HTTP error; delete the 403 skip loop and the helper test per AGENTS.md \"Do not retry or recover\" (unrequested)",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T007",
+      "description": "Delete non-USD formatting and its test; assert USD per FR-007 (unrequested)",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T008",
+      "description": "Delete the unobserved positive-balance-without-grants branch and its test (unrequested)",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T009",
+      "description": "Replace the test-only `cookie_domain` attribute with a module constant and delete the simulated missing-session test (unrequested)",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T010",
+      "description": "Delete `debt.md` (unrequested)",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T011",
+      "description": "Own the work unit on issue dzackgarza/usage-limits#20 per AGENTS.md planning migration (missing)",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T012",
+      "description": "[F01] Exercise the real AGS provider icon and popover with the Claude Console JSON contract for positive, zero and overdrawn balances. Add `src/lib/__tests__/claude-console-usage-harness.tsx` and `claude-console-usage.test.ts`, preserving the actual currency signs and amounts through the rendered widgets. Collect and inspect the rendered snapshots and screenshots under the run's artifact directory.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T013",
+      "description": "[F02] Through the same real consumer boundary, render a mixed collection with a failed Claude Console snapshot and a successful other provider. Assert the original error remains visible and the other provider's results remain unchanged. Do not substitute a fabricated balance or an isolated helper check.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T014",
+      "description": "[F03] Replace the `metadata.balance as number` escape with a typed Zod contract at the collection boundary and numeric validation at display. Keep the existing dynamic provider model and visible-fetch-error behavior; do not add a provider-specific layout or a second balance implementation.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T015",
+      "description": "[US1] In `tests/test_claude_console.py::test_overdrawn_balance_has_no_grant_denominator`, preserve `rows == []` and replace the balance-only metadata assertion with exact equality to `organization_uuid` `00000000-0000-4000-8000-000000000001`, `organization_name` `Console Org`, `currency` `USD`, `balance` `-3.04` and `grants` `[]`. Change no production code, fixture or percentage behavior.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T016",
+      "description": "Record audit-4 F02 as one row in `specs/001-claude-console-credits/debt.md`, retaining the historical workflow departure of `c5aa5cb` and its lack of a substantive implementation or acceptance correction. Do not add a new tracker, change the governance artifacts or claim the debt is closed.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T017",
+      "description": "Apply audit-5 F03. In `tests/test_kiro.py`, pass the unchanged `fixtures/kiro-usage.json` capture through `to_rows` and assert exactly `Kiro (Credit)`, 100%, the real `nextDateReset` and exhaustion. Retain the separate trial-denominator proof. Replace shape-only live assertions with exact ordinary-credit measurement and reset comparisons for applicable reported nonzero limits. Keep optional unreported meters out of required observations; do not edit the fixture or provider.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T018",
+      "description": "Apply audit-5 F02. Restore the byte-exact authenticated Trae quota capture from `e788866b1c82c66c38b8e368eafd34f9a955e6cb:tests/fixtures/trae-usage-intl.json`. Use its unchanged real fields to assert `Trae Basic (30d)`, 1% (0.00059 of 1, with positive partial usage preserved), reset `2026-11-01T00:00:00Z` (the actual `end_time` plus one), and no bonus rows with measured zero bonus limit. Replace the constructed normalization response and weak live case with this verified parser proof. Preserve the actual HTTP 401 attempt as authentication evidence only, not a successful current measurement. Fetch and authentication code is unchanged, so captured-response proof is the applicable required boundary. Do not fabricate enabled bonus or substitute arbitrary reset or count values.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T019",
+      "description": "Apply audit-5 F01. Use the verified live-Ultra `SAMPLE` published at `akitaonrails/ai-usagebar` `39689bf553a02e5c01f06d0d0bdd2f41d6447198`, `src/cursor/types.rs`, as a real current usage-summary capture. Assert exact rows for plan usage 40000/40000 at 100%, reset `2026-08-04T00:35:51Z`, and enabled on-demand usage 1785/35000 at 5% with no reset. Replace shape-only local live assertions that cannot currently obtain credentials and replace or clearly distinguish the unverified constructed on-demand case. Preserve the real capture and applicable fields; do not invent missing credentials, a disabled meter or different measurements. The local `state.vscdb` missing-database attempt is setup evidence only, not a successful live observation.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T020",
+      "description": "Apply audit-6 F02 as a red regression in the real AGS widgets. Mixed-provider evidence keeps its real Gemini quota but omits unsupported availability. A successful history-only snapshot with no quota rows and no availability entry must report `Availability unknown`, not infer availability from quota or successful collection. Preserve all positive, zero, overdrawn and original HTTP 403 observations. Inspect the actual unknown and mixed tooltips plus native icon state from the production widgets.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T021",
+      "description": "In the consumer's shared availability reader, distinguish `status: ok`, measured quota and explicitly reported availability. With no availability entries, use the `unknown` label and the native unknown dot; do not infer availability from quota exhaustion or an empty row list. Preserve rate-limited/error handling, measured sublabel balances and resets, and the actual reported availability of Console. Show `Availability unknown` for the new cases, without denying monetary observations or inventing percentages, balances or reset dates.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    }
+  ]
+}
