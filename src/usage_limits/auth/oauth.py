@@ -1,7 +1,9 @@
 import base64
+import contextlib
 import hashlib
 import json
 import secrets
+import selectors
 import socket
 import sys
 import time
@@ -55,7 +57,11 @@ class OAuthReauthRequiredError(RuntimeError):
 
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
-    # Class attributes to store state across requests for the temporary server
+    """Handler of the temporary callback server.
+
+    Its class attributes hold the state of one login across requests.
+    """
+
     auth_code: str | None = None
     auth_error: str | None = None
     expected_state: str | None = None
@@ -68,48 +74,36 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         cls.expected_state = state
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Suppress standard HTTP logging to avoid polluting stdout/stderr
-        pass
+        """Keep the HTTP log of the server out of stdout and stderr."""
+
+    @classmethod
+    def record(cls, query: dict[str, list[str]]) -> bytes:
+        """Take the result from the query of the final address.
+
+        Returns the page that reports the result to the browser.
+        """
+        if "error" in query:
+            cls.auth_error = query["error"][0]
+            return b"<html><body><h1>Authentication Failed</h1><p>You can close this window.</p></body></html>"
+
+        if "state" not in query or query["state"][0] != cls.expected_state:
+            cls.auth_error = "Invalid state parameter (CSRF mitigation failed)."
+            return b"<html><body><h1>Authentication Failed</h1><p>Invalid state. You can close this window.</p></body></html>"
+
+        if "code" in query:
+            cls.auth_code = query["code"][0]
+            return b"<html><body><h1>Authentication Successful</h1><p>You can close this window and return to the terminal.</p></body></html>"
+
+        cls.auth_error = "No code or error received."
+        return b"<html><body><h1>Authentication Failed</h1><p>No code received. You can close this window.</p></body></html>"
 
     def do_GET(self) -> None:
-        parsed_path = urllib.parse.urlparse(self.path)
-        query = urllib.parse.parse_qs(parsed_path.query)
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
 
         self.send_response(200)
         self.send_header("Content-type", "text/html")
         self.end_headers()
-
-        if "error" in query:
-            OAuthCallbackHandler.auth_error = query["error"][0]
-            self.wfile.write(
-                b"<html><body><h1>Authentication Failed</h1><p>You can close this window.</p></body></html>"
-            )
-            return
-
-        if (
-            "state" not in query
-            or query["state"][0] != OAuthCallbackHandler.expected_state
-        ):
-            OAuthCallbackHandler.auth_error = (
-                "Invalid state parameter (CSRF mitigation failed)."
-            )
-            self.wfile.write(
-                b"<html><body><h1>Authentication Failed</h1><p>Invalid state. You can close this window.</p></body></html>"
-            )
-            return
-
-        if "code" in query:
-            OAuthCallbackHandler.auth_code = query["code"][0]
-            self.wfile.write(
-                b"<html><body><h1>Authentication Successful</h1><p>You can close this window and return to the terminal.</p></body></html>"
-            )
-            return
-
-        OAuthCallbackHandler.auth_error = "No code or error received."
-        self.wfile.write(
-            b"<html><body><h1>Authentication Failed</h1><p>No code received. You can close this window.</p></body></html>"
-        )
-
+        self.wfile.write(OAuthCallbackHandler.record(query))
 
 def _raise_for_status_with_body(resp: requests.Response) -> None:
     """Like ``raise_for_status``, but keeps the server's error body.
@@ -189,7 +183,6 @@ class LocalhostBrowserFlow:
             if len(parts) != 3:
                 return "unknown"
 
-            # Pad for base64 decoding
             payload_b64 = parts[1]
             payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
             payload_json = base64.urlsafe_b64decode(payload_b64).decode("utf-8")
@@ -198,6 +191,36 @@ class LocalhostBrowserFlow:
         except Exception:
             return "unknown"
 
+    def _await_authorization(self, server: HTTPServer) -> None:
+        """Wait for the result on the callback server or on the terminal.
+
+        A browser on another device cannot reach the loopback address of this
+        host, so the person pastes the address that the browser ended on.
+        Input that cannot be watched, such as a closed or redirected one,
+        leaves the callback server as the only source.
+        """
+        with selectors.DefaultSelector() as waiting:
+            waiting.register(server, selectors.EVENT_READ)
+            with contextlib.suppress(OSError, ValueError):
+                waiting.register(sys.stdin, selectors.EVENT_READ)
+            while (
+                OAuthCallbackHandler.auth_code is None
+                and OAuthCallbackHandler.auth_error is None
+            ):
+                for key, _ in waiting.select():
+                    if key.fileobj is server:
+                        server.handle_request()
+                        continue
+                    pasted = sys.stdin.readline()
+                    if not pasted:
+                        waiting.unregister(sys.stdin)
+                    elif pasted.strip():
+                        OAuthCallbackHandler.record(
+                            urllib.parse.parse_qs(
+                                urllib.parse.urlparse(pasted.strip()).query
+                            )
+                        )
+
     def login(self) -> StoredCredential:
         """Run the interactive flow. Blocks until user authorizes."""
         port = self.port if self.port is not None else self._get_free_port()
@@ -205,7 +228,6 @@ class LocalhostBrowserFlow:
 
         state = secrets.token_urlsafe(32)
 
-        # Reset class state
         OAuthCallbackHandler.reset(state)
 
         server = HTTPServer(("127.0.0.1", port), OAuthCallbackHandler)
@@ -238,21 +260,19 @@ class LocalhostBrowserFlow:
         sys.stderr.write(
             f"Please open this URL in your browser to authorize:\n{auth_url}\n\n"
         )
+        sys.stderr.write(
+            "Without a browser on this host, open the address on another device. "
+            "The browser ends on a page that it cannot load: paste the address of "
+            "that page here and press Enter.\n\n"
+        )
         sys.stderr.write("Waiting for authorization... ")
         sys.stderr.flush()
 
         if self.open_browser:
-            import contextlib
-
             with contextlib.suppress(Exception):
                 webbrowser.open(auth_url)
 
-        # Wait for callback
-        while (
-            OAuthCallbackHandler.auth_code is None
-            and OAuthCallbackHandler.auth_error is None
-        ):
-            server.handle_request()
+        self._await_authorization(server)
 
         sys.stderr.write("✓\n")
 
@@ -262,7 +282,6 @@ class LocalhostBrowserFlow:
         code = OAuthCallbackHandler.auth_code
         assert code is not None
 
-        # Exchange code
         token_data = {
             "grant_type": "authorization_code",
             "code": code,
@@ -286,7 +305,6 @@ class LocalhostBrowserFlow:
         access_token = str(data["access_token"])
         refresh_token = str(data["refresh_token"]) if "refresh_token" in data else None
 
-        # calculate expires_at
         expires_at = None
         if "expires_in" in data:
             now = time.time()
@@ -348,9 +366,6 @@ class LocalhostBrowserFlow:
                 now + float(resp_data["expires_in"]), tz=UTC
             ).isoformat()
 
-        # OpenAI (and other providers) rotate refresh tokens: the old
-        # token is invalidated and a new one is returned.  If we don't
-        # capture it, the next refresh attempt fails.
         new_refresh_token: str | None = None
         if "refresh_token" in resp_data:
             new_refresh_token = str(resp_data["refresh_token"])
